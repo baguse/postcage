@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Email Sandbox</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #1a1a2e; color: #eee; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        header { background: #16213e; padding: 20px; border-radius: 8px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
+        h1 { color: #e94560; }
+        .api-key { background: #0f3460; padding: 10px; border-radius: 4px; font-family: monospace; margin-top: 10px; }
+        .layout { display: grid; grid-template-columns: 300px 1fr; gap: 20px; }
+        .panel { background: #16213e; border-radius: 8px; padding: 20px; }
+        .mailboxes h2 { margin-bottom: 15px; color: #e94560; }
+        .mailbox-item { padding: 10px; cursor: pointer; border-radius: 4px; margin-bottom: 5px; background: #0f3460; }
+        .mailbox-item:hover, .mailbox-item.active { background: #e94560; }
+        .emails h2 { margin-bottom: 15px; color: #e94560; }
+        .email-item { padding: 12px; cursor: pointer; border-radius: 4px; margin-bottom: 8px; background: #0f3460; }
+        .email-item:hover { background: #1a1a4e; }
+        .email-item .from { color: #aaa; font-size: 12px; }
+        .email-item .subject { font-weight: bold; margin-top: 5px; }
+        .email-item .time { color: #666; font-size: 11px; margin-top: 5px; }
+        .email-view { padding: 20px; }
+        .email-view .header { margin-bottom: 20px; }
+        .email-view .header h3 { color: #e94560; }
+        .email-view .header p { color: #aaa; margin-top: 5px; }
+        .email-view iframe { width: 100%; height: 500px; border: 1px solid #333; border-radius: 4px; background: white; }
+        .email-view .text { padding: 20px; background: #fff; color: #000; border-radius: 4px; white-space: pre-wrap; }
+        .btn { background: #e94560; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; }
+        .btn:hover { background: #c73a52; }
+        .btn-sm { padding: 4px 8px; font-size: 12px; }
+        .btn-ghost { background: transparent; border: 1px solid #e94560; }
+        .empty { color: #666; text-align: center; padding: 40px; }
+        .attachments { margin: 15px 0; padding: 15px; background: #0f3460; border-radius: 4px; }
+        .attachment-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+        .att-name { font-weight: bold; }
+        .att-size { color: #aaa; font-size: 12px; }
+
+        /* Auth styles */
+        .auth-container { max-width: 400px; margin: 100px auto; }
+        .auth-box { background: #16213e; border-radius: 8px; padding: 30px; }
+        .auth-box h2 { color: #e94560; margin-bottom: 20px; text-align: center; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; color: #aaa; }
+        .form-group input { width: 100%; padding: 10px; border: 1px solid #333; border-radius: 4px; background: #0f3460; color: #eee; font-size: 14px; }
+        .form-group input:focus { outline: none; border-color: #e94560; }
+        .auth-box .btn { width: 100%; padding: 12px; font-size: 16px; }
+        .auth-links { text-align: center; margin-top: 15px; }
+        .auth-links a { color: #e94560; cursor: pointer; text-decoration: none; }
+        .auth-links a:hover { text-decoration: underline; }
+        .error-msg { color: #e94560; text-align: center; margin-bottom: 15px; display: none; }
+        .user-info { display: flex; align-items: center; gap: 15px; }
+        .user-info span { color: #aaa; }
+    </style>
+</head>
+<body>
+    <!-- Auth Screen -->
+    <div id="auth-screen" class="container">
+        <div class="auth-container">
+            <div class="auth-box">
+                <h2>Email Sandbox</h2>
+
+                <div id="auth-error" class="error-msg"></div>
+
+                <!-- Login Form -->
+                <div id="login-form">
+                    <div class="form-group">
+                        <label>Username</label>
+                        <input type="text" id="login-username" placeholder="Enter username">
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" id="login-password" placeholder="Enter password">
+                    </div>
+                    <button class="btn" onclick="login()">Login</button>
+                    <div class="auth-links">
+                        Don't have an account? <a onclick="showRegister()">Register</a>
+                    </div>
+                </div>
+
+                <!-- Register Form -->
+                <div id="register-form" style="display: none;">
+                    <div class="form-group">
+                        <label>Username</label>
+                        <input type="text" id="reg-username" placeholder="Choose a username">
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" id="reg-password" placeholder="Choose a password">
+                    </div>
+                    <div class="form-group">
+                        <label>Confirm Password</label>
+                        <input type="password" id="reg-password2" placeholder="Confirm password">
+                    </div>
+                    <button class="btn" onclick="register()">Register</button>
+                    <div class="auth-links">
+                        Already have an account? <a onclick="showLogin()">Login</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main App Screen -->
+    <div id="app-screen" class="container" style="display: none;">
+        <header>
+            <div>
+                <h1>📧 Email Sandbox</h1>
+                <div class="api-key">
+                    <strong>SMTP:</strong> localhost:1025 | 
+                    <strong>API:</strong> localhost:8080
+                </div>
+            </div>
+            <div class="user-info">
+                <span id="current-username"></span>
+                <button class="btn btn-sm btn-ghost" onclick="logout()">Logout</button>
+            </div>
+        </header>
+
+        <div class="layout">
+            <div class="panel mailboxes">
+                <h2>Mailboxes</h2>
+                <div id="mailboxes-list"></div>
+                <button class="btn" onclick="createMailbox()" style="width: 100%; margin-top: 10px;">+ New Mailbox</button>
+            </div>
+
+            <div class="panel">
+                <div class="emails" id="emails-panel">
+                    <h2>Emails</h2>
+                    <div id="emails-list">
+                        <div class="empty">Select a mailbox to view emails</div>
+                    </div>
+                </div>
+
+                <div class="email-view" id="email-view" style="display: none;">
+                    <div class="header">
+                        <button class="btn btn-sm" onclick="showEmails()">← Back</button>
+                        <button class="btn btn-sm" onclick="deleteCurrentEmail()" style="float: right;">Delete</button>
+                    </div>
+                    <div class="header">
+                        <h3 id="email-subject"></h3>
+                        <p><strong>From:</strong> <span id="email-from"></span></p>
+                        <p><strong>To:</strong> <span id="email-to"></span></p>
+                        <p id="cc-line"><strong>CC:</strong> <span id="email-cc"></span></p>
+                        <p><strong>Date:</strong> <span id="email-date"></span></p>
+                    </div>
+                    <div id="email-attachments" class="attachments" style="display: none;">
+                        <strong>Attachments:</strong>
+                        <div id="attachments-list"></div>
+                    </div>
+                    <div id="email-body"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentMailbox = null;
+        let currentEmail = null;
+        let API_KEY = localStorage.getItem('api_key') || '';
+
+        // Auth functions
+        function showLogin() {
+            document.getElementById('login-form').style.display = 'block';
+            document.getElementById('register-form').style.display = 'none';
+            document.getElementById('auth-error').style.display = 'none';
+        }
+
+        function showRegister() {
+            document.getElementById('login-form').style.display = 'none';
+            document.getElementById('register-form').style.display = 'block';
+            document.getElementById('auth-error').style.display = 'none';
+        }
+
+        function showAuthError(msg) {
+            const el = document.getElementById('auth-error');
+            el.textContent = msg;
+            el.style.display = 'block';
+        }
+
+        async function login() {
+            const username = document.getElementById('login-username').value;
+            const password = document.getElementById('login-password').value;
+            if (!username || !password) {
+                showAuthError('Please fill in all fields');
+                return;
+            }
+            try {
+                const resp = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    showAuthError(data.error || 'Login failed');
+                    return;
+                }
+                API_KEY = data.api_key;
+                localStorage.setItem('api_key', API_KEY);
+                localStorage.setItem('username', data.username);
+                showApp();
+            } catch (e) {
+                showAuthError('Connection error');
+            }
+        }
+
+        async function register() {
+            const username = document.getElementById('reg-username').value;
+            const password = document.getElementById('reg-password').value;
+            const password2 = document.getElementById('reg-password2').value;
+            if (!username || !password) {
+                showAuthError('Please fill in all fields');
+                return;
+            }
+            if (password !== password2) {
+                showAuthError('Passwords do not match');
+                return;
+            }
+            try {
+                const resp = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    showAuthError(data.error || 'Registration failed');
+                    return;
+                }
+                API_KEY = data.api_key;
+                localStorage.setItem('api_key', API_KEY);
+                localStorage.setItem('username', data.username);
+                showApp();
+            } catch (e) {
+                showAuthError('Connection error');
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem('api_key');
+            localStorage.removeItem('username');
+            API_KEY = '';
+            document.getElementById('app-screen').style.display = 'none';
+            document.getElementById('auth-screen').style.display = 'block';
+            showLogin();
+        }
+
+        function showApp() {
+            document.getElementById('auth-screen').style.display = 'none';
+            document.getElementById('app-screen').style.display = 'block';
+            document.getElementById('current-username').textContent = localStorage.getItem('username') || '';
+            loadMailboxes();
+        }
+
+        // API helper
+        async function api(path, options = {}) {
+            const resp = await fetch('/api' + path, {
+                ...options,
+                headers: {
+                    'X-API-Key': API_KEY,
+                    'Content-Type': 'application/json',
+                    ...options.headers
+                }
+            });
+            if (!resp.ok) throw new Error(`API error: ${resp.status}`);
+            return resp.json();
+        }
+
+        async function loadMailboxes() {
+            const mailboxes = await api('/mailboxes');
+            const list = document.getElementById('mailboxes-list');
+            list.innerHTML = mailboxes.map(m => `
+                <div class="mailbox-item ${currentMailbox?.id === m.id ? 'active' : ''}" 
+                     onclick="selectMailbox('${m.id}', '${m.name}')">
+                    ${m.name}
+                </div>
+            `).join('') || '<div class="empty">No mailboxes yet</div>';
+        }
+
+        async function selectMailbox(id, name) {
+            currentMailbox = { id, name };
+            await loadMailboxes();
+            await loadEmails();
+        }
+
+        async function loadEmails() {
+            if (!currentMailbox) return;
+            const emails = await api(`/mailboxes/${currentMailbox.id}/emails`);
+            const list = document.getElementById('emails-list');
+            list.innerHTML = emails.map(e => `
+                <div class="email-item" onclick="viewEmail('${e.id}')">
+                    <div class="from">${e.from}</div>
+                    <div class="subject">${e.subject || '(no subject)'}</div>
+                    <div class="time">${new Date(e.received_at).toLocaleString()}</div>
+                </div>
+            `).join('') || '<div class="empty">No emails in this mailbox</div>';
+        }
+
+        async function viewEmail(id) {
+            currentEmail = await api(`/emails/${id}`);
+            document.getElementById('emails-panel').style.display = 'none';
+            document.getElementById('email-view').style.display = 'block';
+            document.getElementById('email-subject').textContent = currentEmail.subject || '(no subject)';
+            document.getElementById('email-from').textContent = currentEmail.from;
+            document.getElementById('email-to').textContent = currentEmail.to?.map(a => a.Address || a).join(', ') || 'N/A';
+            document.getElementById('email-date').textContent = new Date(currentEmail.received_at).toLocaleString();
+
+            const ccEl = document.getElementById('email-cc');
+            if (currentEmail.cc && currentEmail.cc.length > 0) {
+                ccEl.textContent = currentEmail.cc.map(a => a.Address || a).join(', ');
+                ccEl.parentElement.style.display = 'block';
+            } else {
+                ccEl.parentElement.style.display = 'none';
+            }
+
+            const attContainer = document.getElementById('email-attachments');
+            const attList = document.getElementById('attachments-list');
+            if (currentEmail.attachments && currentEmail.attachments.length > 0) {
+                attContainer.style.display = 'block';
+                attList.innerHTML = currentEmail.attachments.map(a => `
+                    <div class="attachment-item">
+                        <span class="att-name">${a.filename}</span>
+                        <span class="att-size">(${formatSize(a.size)})</span>
+                        <button class="btn btn-sm" onclick="downloadAttachment('${a.id}', '${a.filename}')">Download</button>
+                    </div>
+                `).join('');
+            } else {
+                attContainer.style.display = 'none';
+            }
+
+            const bodyContainer = document.getElementById('email-body');
+            bodyContainer.innerHTML = '';
+            if (currentEmail.html_body) {
+                const iframe = document.createElement('iframe');
+                iframe.setAttribute('sandbox', 'allow-same-origin allow-scripts');
+                iframe.style.width = '100%';
+                iframe.style.height = '500px';
+                iframe.style.border = '1px solid #333';
+                iframe.style.borderRadius = '4px';
+                iframe.style.background = 'white';
+                bodyContainer.appendChild(iframe);
+
+                const doc = iframe.contentDocument || iframe.contentWindow.document;
+                doc.open();
+                doc.write(`<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>body{margin:0;padding:10px;font-family:Arial,sans-serif;}</style></head><body>
+${currentEmail.html_body}
+</body></html>`);
+                doc.close();
+            } else {
+                const pre = document.createElement('pre');
+                pre.style.padding = '20px';
+                pre.style.background = '#fff';
+                pre.style.color = '#000';
+                pre.style.borderRadius = '4px';
+                pre.style.whiteSpace = 'pre-wrap';
+                pre.style.wordBreak = 'break-word';
+                pre.style.fontFamily = 'monospace';
+                pre.style.fontSize = '13px';
+                pre.textContent = currentEmail.text_body || '(no body)';
+                bodyContainer.appendChild(pre);
+            }
+        }
+
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / 1048576).toFixed(1) + ' MB';
+        }
+
+        async function downloadAttachment(id, filename) {
+            const resp = await fetch(`/api/attachments/${id}`, {
+                headers: { 'X-API-Key': API_KEY }
+            });
+            const blob = await resp.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function showEmails() {
+            document.getElementById('emails-panel').style.display = 'block';
+            document.getElementById('email-view').style.display = 'none';
+            currentEmail = null;
+        }
+
+        async function createMailbox() {
+            const name = prompt('Enter mailbox name:');
+            if (!name) return;
+            await api('/mailboxes', {
+                method: 'POST',
+                body: JSON.stringify({ name })
+            });
+            await loadMailboxes();
+        }
+
+        async function deleteCurrentEmail() {
+            if (!currentEmail) return;
+            if (!confirm('Delete this email?')) return;
+            await api(`/emails/${currentEmail.id}`, { method: 'DELETE' });
+            showEmails();
+            loadEmails();
+        }
+
+        // Auto-refresh every 2 seconds
+        setInterval(() => {
+            if (currentMailbox && !currentEmail) {
+                loadEmails();
+            }
+        }, 2000);
+
+        // Init: check if logged in
+        if (API_KEY) {
+            showApp();
+        } else {
+            showLogin();
+        }
+
+        // Handle direct email link via hash
+        if (window.location.hash.startsWith('#email=')) {
+            if (API_KEY) {
+                const emailId = window.location.hash.substring(7);
+                showApp();
+                viewEmail(emailId);
+            }
+        }
+
+        // Enter key support
+        document.getElementById('login-password').addEventListener('keypress', e => {
+            if (e.key === 'Enter') login();
+        });
+        document.getElementById('reg-password2').addEventListener('keypress', e => {
+            if (e.key === 'Enter') register();
+        });
+    </script>
+</body>
+</html>

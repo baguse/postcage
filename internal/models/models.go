@@ -1,0 +1,49 @@
+package models
+
+import (
+	"net/mail"
+	"time"
+)
+
+type User struct {
+	ID           string    `json:"id" db:"id"`
+	Username     string    `json:"username" db:"username"`
+	PasswordHash string    `json:"-" db:"password_hash"`
+	APIKey       string    `json:"api_key,omitempty" db:"api_key"`
+	CreatedAt    time.Time `json:"created_at" db:"created_at"`
+}
+
+type Mailbox struct {
+	ID        string    `json:"id" db:"id"`
+	UserID    string    `json:"user_id" db:"user_id"`
+	Name      string    `json:"name" db:"name"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}
+
+type Email struct {
+	ID         string         `json:"id" db:"id"`
+	MailboxID  string         `json:"mailbox_id" db:"mailbox_id"`
+	FromAddr   string         `json:"from" db:"from_addr"`
+	ToAddrs    []mail.Address `json:"to" db:"to_addrs"`
+	CCAddrs    []mail.Address `json:"cc,omitempty"`
+	Subject    string         `json:"subject" db:"subject"`
+	RawEmail   []byte         `json:"-" db:"raw_email"`
+	HTMLBody   string         `json:"html_body,omitempty" db:"html_body"`
+	TextBody   string         `json:"text_body,omitempty" db:"text_body"`
+	Attachments []Attachment `json:"attachments,omitempty"`
+	ReceivedAt time.Time      `json:"received_at" db:"received_at"`
+}
+
+type Attachment struct {
+	ID        string    `json:"id" db:"id"`
+	EmailID   string    `json:"email_id" db:"email_id"`
+	Filename  string    `json:"filename" db:"filename"`
+	MimeType  string    `json:"mime_type" db:"mime_type"`
+	Size      int       `json:"size" db:"size"`
+	Data      []byte    `json:"-" db:"data"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}
+
+type CreateMailboxRequest struct {
+	Name string `json:"name"`
+}

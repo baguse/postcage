@@ -1,0 +1,406 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"net/mail"
+	"strings"
+	"time"
+
+	"github.com/email-sandbox/internal/models"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+func New(ctx context.Context, connStr string) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(connStr)
+	if err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("create pool: %w", err)
+	}
+
+	if err := pool.Ping(ctx); err != nil {
+		return nil, fmt.Errorf("ping: %w", err)
+	}
+
+	return &Store{pool: pool}, nil
+}
+
+func (s *Store) Close() {
+	s.pool.Close()
+}
+
+func (s *Store) Migrate(ctx context.Context) error {
+	queries := []string{
+		`CREATE TABLE IF NOT EXISTS users (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			api_key VARCHAR(64) UNIQUE NOT NULL,
+			created_at TIMESTAMPTZ DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS mailboxes (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			user_id UUID REFERENCES users(id),
+			name VARCHAR(255) NOT NULL,
+			created_at TIMESTAMPTZ DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS emails (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			mailbox_id UUID REFERENCES mailboxes(id),
+			from_addr TEXT,
+			to_addrs TEXT[],
+			cc_addrs TEXT[],
+			subject TEXT,
+			raw_email BYTEA,
+			html_body TEXT,
+			text_body TEXT,
+			received_at TIMESTAMPTZ DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS attachments (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			email_id UUID REFERENCES emails(id) ON DELETE CASCADE,
+			filename TEXT,
+			mime_type TEXT,
+			size INTEGER,
+			data BYTEA,
+			created_at TIMESTAMPTZ DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_emails_mailbox ON emails(mailbox_id, received_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_mailboxes_user ON mailboxes(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_attachments_email ON attachments(email_id)`,
+	}
+
+	for _, q := range queries {
+		if _, err := s.pool.Exec(ctx, q); err != nil {
+			return fmt.Errorf("migration failed: %w\nQuery: %s", err, q)
+		}
+	}
+
+	// Add columns that may be missing from older schema
+	s.pool.Exec(ctx, `ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(255) UNIQUE`)
+	s.pool.Exec(ctx, `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255)`)
+	s.pool.Exec(ctx, `ALTER TABLE emails ADD COLUMN IF NOT EXISTS cc_addrs TEXT[]`)
+	s.pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS attachments (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		email_id UUID REFERENCES emails(id) ON DELETE CASCADE,
+		filename TEXT,
+		mime_type TEXT,
+		size INTEGER,
+		data BYTEA,
+		created_at TIMESTAMPTZ DEFAULT NOW()
+	)`)
+	s.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_attachments_email ON attachments(email_id)`)
+
+	return nil
+}
+
+// User operations
+
+func (s *Store) GetUserByAPIKey(ctx context.Context, apiKey string) (*models.User, error) {
+	var u models.User
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, username, api_key, created_at FROM users WHERE api_key = $1`, apiKey,
+	).Scan(&u.ID, &u.Username, &u.APIKey, &u.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return &u, err
+}
+
+func (s *Store) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
+	var u models.User
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, username, password_hash, api_key, created_at FROM users WHERE username = $1`, username,
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.APIKey, &u.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return &u, err
+}
+
+func (s *Store) CreateUser(ctx context.Context, username, passwordHash, apiKey string) (*models.User, error) {
+	var u models.User
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO users (username, password_hash, api_key) VALUES ($1, $2, $3) RETURNING id, username, api_key, created_at`,
+		username, passwordHash, apiKey,
+	).Scan(&u.ID, &u.Username, &u.APIKey, &u.CreatedAt)
+	return &u, err
+}
+
+// Mailbox operations
+
+func (s *Store) CreateMailbox(ctx context.Context, userID, name string) (*models.Mailbox, error) {
+	var m models.Mailbox
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO mailboxes (user_id, name) VALUES ($1, $2) RETURNING id, user_id, name, created_at`,
+		userID, name,
+	).Scan(&m.ID, &m.UserID, &m.Name, &m.CreatedAt)
+	return &m, err
+}
+
+func (s *Store) GetMailboxesByUser(ctx context.Context, userID string) ([]models.Mailbox, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, user_id, name, created_at FROM mailboxes WHERE user_id = $1 ORDER BY created_at DESC`, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	mailboxes := make([]models.Mailbox, 0)
+	for rows.Next() {
+		var m models.Mailbox
+		if err := rows.Scan(&m.ID, &m.UserID, &m.Name, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		mailboxes = append(mailboxes, m)
+	}
+	return mailboxes, nil
+}
+
+func (s *Store) GetMailbox(ctx context.Context, id string) (*models.Mailbox, error) {
+	var m models.Mailbox
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, user_id, name, created_at FROM mailboxes WHERE id = $1`, id,
+	).Scan(&m.ID, &m.UserID, &m.Name, &m.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return &m, err
+}
+
+func (s *Store) DeleteMailbox(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM emails WHERE mailbox_id = $1`, id)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `DELETE FROM mailboxes WHERE id = $1`, id)
+	return err
+}
+
+// Email operations
+
+func (s *Store) CreateEmail(ctx context.Context, e *models.Email) error {
+	toAddrs := make([]string, len(e.ToAddrs))
+	for i, a := range e.ToAddrs {
+		toAddrs[i] = a.String()
+	}
+	ccAddrs := make([]string, len(e.CCAddrs))
+	for i, a := range e.CCAddrs {
+		ccAddrs[i] = a.String()
+	}
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO emails (mailbox_id, from_addr, to_addrs, cc_addrs, subject, raw_email, html_body, text_body)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, received_at`,
+		e.MailboxID, e.FromAddr, toAddrs, ccAddrs, e.Subject, e.RawEmail, e.HTMLBody, e.TextBody,
+	).Scan(&e.ID, &e.ReceivedAt)
+	return err
+}
+
+func (s *Store) GetEmailsByMailbox(ctx context.Context, mailboxID string) ([]models.Email, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, mailbox_id, from_addr, to_addrs, cc_addrs, subject, html_body, text_body, received_at
+		 FROM emails WHERE mailbox_id = $1 ORDER BY received_at DESC`, mailboxID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	emails := make([]models.Email, 0)
+	for rows.Next() {
+		var e models.Email
+		var toAddrs, ccAddrs []string
+		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.HTMLBody, &e.TextBody, &e.ReceivedAt); err != nil {
+			return nil, err
+		}
+		for _, addr := range toAddrs {
+			if parsed, err := mail.ParseAddress(addr); err == nil {
+				e.ToAddrs = append(e.ToAddrs, *parsed)
+			}
+		}
+		for _, addr := range ccAddrs {
+			if parsed, err := mail.ParseAddress(addr); err == nil {
+				e.CCAddrs = append(e.CCAddrs, *parsed)
+			}
+		}
+		emails = append(emails, e)
+	}
+	return emails, nil
+}
+
+func (s *Store) GetEmail(ctx context.Context, id string) (*models.Email, error) {
+	var e models.Email
+	var toAddrs, ccAddrs []string
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, mailbox_id, from_addr, to_addrs, cc_addrs, subject, raw_email, html_body, text_body, received_at
+		 FROM emails WHERE id = $1`, id,
+	).Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.RawEmail, &e.HTMLBody, &e.TextBody, &e.ReceivedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, addr := range toAddrs {
+		if parsed, err := mail.ParseAddress(addr); err == nil {
+			e.ToAddrs = append(e.ToAddrs, *parsed)
+		}
+	}
+	for _, addr := range ccAddrs {
+		if parsed, err := mail.ParseAddress(addr); err == nil {
+			e.CCAddrs = append(e.CCAddrs, *parsed)
+		}
+	}
+
+	attachments, err := s.GetAttachmentsByEmail(ctx, e.ID)
+	if err == nil {
+		e.Attachments = attachments
+	}
+
+	return &e, nil
+}
+
+func (s *Store) DeleteEmail(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM emails WHERE id = $1`, id)
+	return err
+}
+
+func (s *Store) GetMailboxByName(ctx context.Context, userID, name string) (*models.Mailbox, error) {
+	var m models.Mailbox
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, user_id, name, created_at FROM mailboxes WHERE user_id = $1 AND name = $2`,
+		userID, name,
+	).Scan(&m.ID, &m.UserID, &m.Name, &m.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return &m, err
+}
+
+func (s *Store) FindOrCreateMailbox(ctx context.Context, userID, name string) (*models.Mailbox, error) {
+	m, err := s.GetMailboxByName(ctx, userID, name)
+	if err != nil {
+		return nil, err
+	}
+	if m != nil {
+		return m, nil
+	}
+	return s.CreateMailbox(ctx, userID, name)
+}
+
+func (s *Store) FindOrCreateUser(ctx context.Context, apiKey string) (*models.User, error) {
+	u, err := s.GetUserByAPIKey(ctx, apiKey)
+	if err != nil {
+		return nil, err
+	}
+	if u != nil {
+		return u, nil
+	}
+	u, err = s.CreateUser(ctx, "", "", apiKey)
+	if err != nil {
+		// User might already exist with this API key, try fetching again
+		return s.GetUserByAPIKey(ctx, apiKey)
+	}
+	return u, nil
+}
+
+func (s *Store) GetMailboxByEmail(ctx context.Context, to string) (*models.Mailbox, error) {
+	// Parse "name@domain" to get the name
+	parts := strings.SplitN(to, "@", 2)
+	if len(parts) != 2 {
+		return nil, nil
+	}
+	name := parts[0]
+
+	// Find mailbox by name (use first match)
+	var m models.Mailbox
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, user_id, name, created_at FROM mailboxes WHERE name = $1 LIMIT 1`, name,
+	).Scan(&m.ID, &m.UserID, &m.Name, &m.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return &m, err
+}
+
+func (s *Store) GetOrCreateDefaultMailbox(ctx context.Context) (*models.User, *models.Mailbox, error) {
+	// Use a default API key
+	defaultKey := "default-api-key"
+	user, err := s.FindOrCreateUser(ctx, defaultKey)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	mailbox, err := s.FindOrCreateMailbox(ctx, user.ID, "default")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return user, mailbox, nil
+}
+
+func (s *Store) CountEmails(ctx context.Context, mailboxID string) (int, error) {
+	var count int
+	err := s.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM emails WHERE mailbox_id = $1`, mailboxID,
+	).Scan(&count)
+	return count, err
+}
+
+func (s *Store) PurgeOldEmails(ctx context.Context, mailboxID string, olderThan time.Duration) (int64, error) {
+	result, err := s.pool.Exec(ctx,
+		`DELETE FROM emails WHERE mailbox_id = $1 AND received_at < $2`,
+		mailboxID, time.Now().Add(-olderThan),
+	)
+	return result.RowsAffected(), err
+}
+
+func (s *Store) CreateAttachment(ctx context.Context, a *models.Attachment) error {
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO attachments (email_id, filename, mime_type, size, data)
+		 VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
+		a.EmailID, a.Filename, a.MimeType, a.Size, a.Data,
+	).Scan(&a.ID, &a.CreatedAt)
+	return err
+}
+
+func (s *Store) GetAttachmentsByEmail(ctx context.Context, emailID string) ([]models.Attachment, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, email_id, filename, mime_type, size, created_at
+		 FROM attachments WHERE email_id = $1 ORDER BY created_at`, emailID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	attachments := make([]models.Attachment, 0)
+	for rows.Next() {
+		var a models.Attachment
+		if err := rows.Scan(&a.ID, &a.EmailID, &a.Filename, &a.MimeType, &a.Size, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		attachments = append(attachments, a)
+	}
+	return attachments, nil
+}
+
+func (s *Store) GetAttachment(ctx context.Context, id string) (*models.Attachment, error) {
+	var a models.Attachment
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, email_id, filename, mime_type, size, data, created_at
+		 FROM attachments WHERE id = $1`, id,
+	).Scan(&a.ID, &a.EmailID, &a.Filename, &a.MimeType, &a.Size, &a.Data, &a.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return &a, err
+}

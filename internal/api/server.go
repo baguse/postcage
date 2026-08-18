@@ -1,0 +1,322 @@
+package api
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"log"
+	"net/http"
+	"path/filepath"
+
+	"github.com/email-sandbox/internal/store"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+	"golang.org/x/crypto/bcrypt"
+)
+
+type Server struct {
+	store *store.Store
+	webDir string
+}
+
+func NewServer(s *store.Store, webDir string) *Server {
+	return &Server{store: s, webDir: webDir}
+}
+
+func (s *Server) Router() http.Handler {
+	r := chi.NewRouter()
+
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.RealIP)
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   []string{"*"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key"},
+		ExposedHeaders:   []string{"Link"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
+
+	// Serve static files
+	if s.webDir != "" {
+		fs := http.FileServer(http.Dir(s.webDir))
+		r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
+			// Serve index.html for root path
+			if r.URL.Path == "/" {
+				http.ServeFile(w, r, filepath.Join(s.webDir, "index.html"))
+				return
+			}
+			fs.ServeHTTP(w, r)
+		})
+	}
+
+	// Public routes
+	r.Post("/api/register", s.register)
+	r.Post("/api/login", s.login)
+
+	// API routes
+	r.Route("/api", func(r chi.Router) {
+		r.Use(APIKeyAuth(s.store))
+
+		r.Get("/me", s.getMe)
+		r.Get("/mailboxes", s.listMailboxes)
+		r.Post("/mailboxes", s.createMailbox)
+		r.Delete("/mailboxes/{id}", s.deleteMailbox)
+
+		r.Get("/mailboxes/{id}/emails", s.listEmails)
+		r.Get("/emails/{id}", s.getEmail)
+		r.Delete("/emails/{id}", s.deleteEmail)
+		r.Get("/emails/{id}/raw", s.getRawEmail)
+		r.Get("/attachments/{id}", s.getAttachment)
+	})
+
+	// Health check
+	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	return r
+}
+
+func APIKeyAuth(s *store.Store) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			apiKey := r.Header.Get("X-API-Key")
+			if apiKey == "" {
+				jsonError(w, http.StatusUnauthorized, "missing X-API-Key header")
+				return
+			}
+
+			user, err := s.FindOrCreateUser(r.Context(), apiKey)
+			if err != nil {
+				log.Printf("Auth error: %v", err)
+				jsonError(w, http.StatusInternalServerError, "internal error")
+				return
+			}
+			if user == nil {
+				jsonError(w, http.StatusUnauthorized, "invalid API key")
+				return
+			}
+
+			// Store user ID in context via header (simplified)
+			r.Header.Set("X-User-ID", user.ID)
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func (s *Server) listMailboxes(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	mailboxes, err := s.store.GetMailboxesByUser(r.Context(), userID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, mailboxes)
+}
+
+func (s *Server) createMailbox(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if req.Name == "" {
+		jsonError(w, http.StatusBadRequest, "name is required")
+		return
+	}
+
+	userID := r.Header.Get("X-User-ID")
+	mailbox, err := s.store.CreateMailbox(r.Context(), userID, req.Name)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	jsonResponse(w, http.StatusCreated, mailbox)
+}
+
+func (s *Server) deleteMailbox(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := s.store.DeleteMailbox(r.Context(), id); err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, map[string]string{"deleted": id})
+}
+
+func (s *Server) listEmails(w http.ResponseWriter, r *http.Request) {
+	mailboxID := chi.URLParam(r, "id")
+	emails, err := s.store.GetEmailsByMailbox(r.Context(), mailboxID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, emails)
+}
+
+func (s *Server) getEmail(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	email, err := s.store.GetEmail(r.Context(), id)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if email == nil {
+		jsonError(w, http.StatusNotFound, "email not found")
+		return
+	}
+	jsonResponse(w, http.StatusOK, email)
+}
+
+func (s *Server) getRawEmail(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	email, err := s.store.GetEmail(r.Context(), id)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if email == nil {
+		jsonError(w, http.StatusNotFound, "email not found")
+		return
+	}
+
+	w.Header().Set("Content-Type", "message/rfc2822")
+	w.Header().Set("Content-Disposition", "attachment; filename=email.eml")
+	w.Write(email.RawEmail)
+}
+
+func (s *Server) deleteEmail(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := s.store.DeleteEmail(r.Context(), id); err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, map[string]string{"deleted": id})
+}
+
+func (s *Server) getAttachment(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	att, err := s.store.GetAttachment(r.Context(), id)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if att == nil {
+		jsonError(w, http.StatusNotFound, "attachment not found")
+		return
+	}
+
+	w.Header().Set("Content-Type", att.MimeType)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+att.Filename+`"`)
+	w.Write(att.Data)
+}
+
+func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	user, err := s.store.GetUserByAPIKey(r.Context(), r.Header.Get("X-API-Key"))
+	if err != nil || user == nil {
+		jsonError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	jsonResponse(w, http.StatusOK, map[string]string{
+		"id":       userID,
+		"username": user.Username,
+		"api_key":  user.APIKey,
+	})
+}
+
+func (s *Server) register(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if req.Username == "" || req.Password == "" {
+		jsonError(w, http.StatusBadRequest, "username and password required")
+		return
+	}
+
+	// Check if user exists
+	existing, _ := s.store.GetUserByUsername(r.Context(), req.Username)
+	if existing != nil {
+		jsonError(w, http.StatusConflict, "username already taken")
+		return
+	}
+
+	// Hash password
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "failed to hash password")
+		return
+	}
+
+	// Generate API key
+	apiKey := generateAPIKey()
+
+	user, err := s.store.CreateUser(r.Context(), req.Username, string(hash), apiKey)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Create default mailbox for user
+	s.store.CreateMailbox(r.Context(), user.ID, "default")
+
+	jsonResponse(w, http.StatusCreated, map[string]string{
+		"id":       user.ID,
+		"username": user.Username,
+		"api_key":  user.APIKey,
+	})
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+
+	user, err := s.store.GetUserByUsername(r.Context(), req.Username)
+	if err != nil || user == nil {
+		jsonError(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+		jsonError(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	jsonResponse(w, http.StatusOK, map[string]string{
+		"id":       user.ID,
+		"username": user.Username,
+		"api_key":  user.APIKey,
+	})
+}
+
+func generateAPIKey() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func jsonResponse(w http.ResponseWriter, status int, data interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(data)
+}
+
+func jsonError(w http.ResponseWriter, status int, message string) {
+	jsonResponse(w, status, map[string]string{"error": message})
+}
