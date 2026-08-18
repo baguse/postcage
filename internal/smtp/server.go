@@ -149,9 +149,11 @@ func (s *Session) Data(r io.Reader) error {
 	// Parse CC addresses
 	var ccAddrs []mail.Address
 	for _, cc := range parsed.CC {
-		addr, err := mail.ParseAddress(cc)
+		addrs, err := mail.ParseAddressList(cc)
 		if err == nil {
-			ccAddrs = append(ccAddrs, *addr)
+			for _, a := range addrs {
+				ccAddrs = append(ccAddrs, *a)
+			}
 		}
 	}
 

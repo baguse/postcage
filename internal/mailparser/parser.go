@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
 	"net/mail"
 	"strings"
 )
@@ -45,7 +46,6 @@ func Parse(raw []byte) (*ParsedEmail, error) {
 	parsed.CC = msg.Header["Cc"]
 	parsed.Subject = msg.Header.Get("Subject")
 
-	// Parse body
 	mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
 	if err != nil {
 		mediaType = "text/plain"
@@ -56,16 +56,36 @@ func Parse(raw []byte) (*ParsedEmail, error) {
 		return nil, err
 	}
 
+	// Decode based on Content-Transfer-Encoding
+	transferEnc := msg.Header.Get("Content-Transfer-Encoding")
+	body = decodePart(body, transferEnc)
+
 	switch {
 	case strings.HasPrefix(mediaType, "multipart/"):
 		parsed.HTMLBody, parsed.TextBody, parsed.Attachments = parseMultipart(body, params["boundary"])
 	case mediaType == "text/html":
-		parsed.HTMLBody = string(body)
+		parsed.HTMLBody = cleanText(string(body))
 	default:
-		parsed.TextBody = string(body)
+		parsed.TextBody = cleanText(string(body))
 	}
 
 	return parsed, nil
+}
+
+func decodePart(data []byte, transferEnc string) []byte {
+	switch strings.ToLower(transferEnc) {
+	case "base64":
+		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
+		if err == nil {
+			return decoded
+		}
+	case "quoted-printable":
+		decoded, err := io.ReadAll(quotedprintable.NewReader(bytes.NewReader(data)))
+		if err == nil {
+			return decoded
+		}
+	}
+	return data
 }
 
 func parseMultipart(body []byte, boundary string) (html, text string, attachments []AttachmentData) {
@@ -84,8 +104,8 @@ func parseMultipart(body []byte, boundary string) (html, text string, attachment
 		contentDisp := part.Header.Get("Content-Disposition")
 		transferEnc := part.Header.Get("Content-Transfer-Encoding")
 
+		// Handle attachments
 		if strings.Contains(contentDisp, "attachment") || strings.Contains(contentDisp, "filename") {
-			// Parse attachment
 			mediaType, _, _ := mime.ParseMediaType(contentType)
 			if mediaType == "" {
 				mediaType = "application/octet-stream"
@@ -93,13 +113,7 @@ func parseMultipart(body []byte, boundary string) (html, text string, attachment
 
 			filename := extractFilename(part.FileName(), contentDisp)
 			data, _ := io.ReadAll(part)
-
-			if transferEnc == "base64" {
-				decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
-				if err == nil {
-					data = decoded
-				}
-			}
+			data = decodePart(data, transferEnc)
 
 			attachments = append(attachments, AttachmentData{
 				Filename: filename,
@@ -114,23 +128,21 @@ func parseMultipart(body []byte, boundary string) (html, text string, attachment
 
 		// Handle nested multipart
 		if strings.HasPrefix(mediaType, "multipart/") {
-			_, _, subAttachments := parseMultipart(body, extractBoundary(contentType))
+			subBody, _ := io.ReadAll(part)
+			subBoundary := extractBoundary(contentType)
+			_, _, subAttachments := parseMultipart(subBody, subBoundary)
 			attachments = append(attachments, subAttachments...)
 			continue
 		}
 
+		// Handle body parts
 		data, _ := io.ReadAll(part)
-		if transferEnc == "base64" {
-			decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
-			if err == nil {
-				data = decoded
-			}
-		}
+		data = decodePart(data, transferEnc)
 
 		if strings.HasPrefix(mediaType, "text/html") {
-			html = string(data)
+			html = cleanText(string(data))
 		} else if strings.HasPrefix(mediaType, "text/plain") && text == "" {
-			text = string(data)
+			text = cleanText(string(data))
 		}
 	}
 
@@ -142,12 +154,28 @@ func extractBoundary(contentType string) string {
 	return params["boundary"]
 }
 
+func cleanText(s string) string {
+	s = strings.TrimPrefix(s, "\xef\xbb\xbf")
+	s = strings.TrimPrefix(s, "\uFEFF")
+
+	var result strings.Builder
+	for _, r := range s {
+		if r == '\uFEFF' || r == '\u200B' || r == '\u200C' || r == '\u200D' ||
+			r == '\u2060' || r == '\u034F' || r == '\u2061' || r == '\u2062' || r == '\u2063' ||
+			r == '\u200E' || r == '\u200F' || r == '\u2028' || r == '\u2029' ||
+			(r >= 0xFE00 && r <= 0xFE0F) || (r >= 0x200 && r <= 0x200F) {
+			continue
+		}
+		result.WriteRune(r)
+	}
+	return result.String()
+}
+
 func extractFilename(headerFilename, contentDisp string) string {
 	if headerFilename != "" {
 		return headerFilename
 	}
 
-	// Try to extract from Content-Disposition header
 	if idx := strings.Index(contentDisp, "filename="); idx != -1 {
 		filename := contentDisp[idx+9:]
 		filename = strings.Trim(filename, "\"")

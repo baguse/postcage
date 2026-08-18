@@ -227,8 +227,11 @@ func (s *Store) GetEmailsByMailbox(ctx context.Context, mailboxID string) ([]mod
 			}
 		}
 		for _, addr := range ccAddrs {
-			if parsed, err := mail.ParseAddress(addr); err == nil {
-				e.CCAddrs = append(e.CCAddrs, *parsed)
+			parsed, err := mail.ParseAddressList(addr)
+			if err == nil {
+				for _, p := range parsed {
+					e.CCAddrs = append(e.CCAddrs, *p)
+				}
 			}
 		}
 		emails = append(emails, e)
@@ -255,8 +258,11 @@ func (s *Store) GetEmail(ctx context.Context, id string) (*models.Email, error) 
 		}
 	}
 	for _, addr := range ccAddrs {
-		if parsed, err := mail.ParseAddress(addr); err == nil {
-			e.CCAddrs = append(e.CCAddrs, *parsed)
+		parsed, err := mail.ParseAddressList(addr)
+		if err == nil {
+			for _, p := range parsed {
+				e.CCAddrs = append(e.CCAddrs, *p)
+			}
 		}
 	}
 
