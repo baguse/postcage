@@ -33,6 +33,11 @@
         .btn-sm { padding: 4px 8px; font-size: 12px; }
         .btn-ghost { background: transparent; border: 1px solid #e94560; }
         .empty { color: #666; text-align: center; padding: 40px; }
+        .search-bar { margin-bottom: 15px; }
+        .search-bar input { width: 100%; padding: 10px; border: 1px solid #333; border-radius: 4px; background: #0f3460; color: #eee; font-size: 14px; }
+        .search-bar input:focus { outline: none; border-color: #e94560; }
+        .search-bar input::placeholder { color: #666; }
+        .search-results { color: #aaa; font-size: 12px; margin-bottom: 10px; }
         .attachments { margin: 15px 0; padding: 15px; background: #0f3460; border-radius: 4px; }
         .attachment-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
         .att-name { font-weight: bold; }
@@ -129,6 +134,10 @@
             <div class="panel">
                 <div class="emails" id="emails-panel">
                     <h2>Emails</h2>
+                    <div class="search-bar">
+                        <input type="text" id="search-input" placeholder="Search emails..." onkeyup="handleSearch(event)">
+                    </div>
+                    <div id="search-results" class="search-results" style="display:none;"></div>
                     <div id="emails-list">
                         <div class="empty">Select a mailbox to view emails</div>
                     </div>
@@ -439,6 +448,34 @@ ${currentEmail.html_body}
         document.getElementById('reg-password2').addEventListener('keypress', e => {
             if (e.key === 'Enter') register();
         });
+
+        // Search
+        let searchTimeout = null;
+        async function handleSearch(e) {
+            clearTimeout(searchTimeout);
+            const q = e.target.value.trim();
+            if (!q) {
+                document.getElementById('search-results').style.display = 'none';
+                if (currentMailbox) loadEmails();
+                return;
+            }
+            searchTimeout = setTimeout(() => searchEmails(q), 300);
+        }
+
+        async function searchEmails(q) {
+            const results = await api(`/search?q=${encodeURIComponent(q)}`);
+            const list = document.getElementById('emails-list');
+            const resultsInfo = document.getElementById('search-results');
+            resultsInfo.style.display = 'block';
+            resultsInfo.textContent = `${results.length} result(s) for "${q}"`;
+            list.innerHTML = results.map(e => `
+                <div class="email-item" onclick="viewEmail('${e.id}')">
+                    <div class="from">${e.from}</div>
+                    <div class="subject">${e.subject || '(no subject)'}</div>
+                    <div class="time">${new Date(e.received_at).toLocaleString()}</div>
+                </div>
+            `).join('') || '<div class="empty">No results found</div>';
+        }
     </script>
 </body>
 </html>

@@ -410,3 +410,47 @@ func (s *Store) GetAttachment(ctx context.Context, id string) (*models.Attachmen
 	}
 	return &a, err
 }
+
+func (s *Store) SearchEmails(ctx context.Context, userID, query string) ([]models.Email, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT e.id, e.mailbox_id, e.from_addr, e.to_addrs, e.cc_addrs, e.subject, e.html_body, e.text_body, e.received_at
+		 FROM emails e
+		 JOIN mailboxes m ON e.mailbox_id = m.id
+		 WHERE m.user_id = $1
+		   AND (
+		    LOWER(e.subject) LIKE '%' || LOWER($2) || '%'
+		    OR LOWER(e.from_addr) LIKE '%' || LOWER($2) || '%'
+		    OR LOWER(e.text_body) LIKE '%' || LOWER($2) || '%'
+		   )
+		 ORDER BY e.received_at DESC
+		 LIMIT 50`, userID, query,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	emails := make([]models.Email, 0)
+	for rows.Next() {
+		var e models.Email
+		var toAddrs, ccAddrs []string
+		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.HTMLBody, &e.TextBody, &e.ReceivedAt); err != nil {
+			return nil, err
+		}
+		for _, addr := range toAddrs {
+			if parsed, err := mail.ParseAddress(addr); err == nil {
+				e.ToAddrs = append(e.ToAddrs, *parsed)
+			}
+		}
+		for _, addr := range ccAddrs {
+			parsed, err := mail.ParseAddressList(addr)
+			if err == nil {
+				for _, p := range parsed {
+					e.CCAddrs = append(e.CCAddrs, *p)
+				}
+			}
+		}
+		emails = append(emails, e)
+	}
+	return emails, nil
+}

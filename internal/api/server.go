@@ -70,6 +70,7 @@ func (s *Server) Router() http.Handler {
 		r.Delete("/emails/{id}", s.deleteEmail)
 		r.Get("/emails/{id}/raw", s.getRawEmail)
 		r.Get("/attachments/{id}", s.getAttachment)
+		r.Get("/search", s.searchEmails)
 	})
 
 	// Health check
@@ -214,6 +215,22 @@ func (s *Server) getAttachment(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", att.MimeType)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+att.Filename+`"`)
 	w.Write(att.Data)
+}
+
+func (s *Server) searchEmails(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	if q == "" {
+		jsonError(w, http.StatusBadRequest, "missing query parameter 'q'")
+		return
+	}
+
+	userID := r.Header.Get("X-User-ID")
+	emails, err := s.store.SearchEmails(r.Context(), userID, q)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, emails)
 }
 
 func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
