@@ -86,6 +86,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	// Add columns that may be missing from older schema
 	s.pool.Exec(ctx, `ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(255) UNIQUE`)
 	s.pool.Exec(ctx, `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255)`)
+	s.pool.Exec(ctx, `ALTER TABLE users ADD COLUMN IF NOT EXISTS ttl_hours INTEGER DEFAULT 0`)
 	s.pool.Exec(ctx, `ALTER TABLE emails ADD COLUMN IF NOT EXISTS cc_addrs TEXT[]`)
 	s.pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS attachments (
 		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -117,12 +118,42 @@ func (s *Store) GetUserByAPIKey(ctx context.Context, apiKey string) (*models.Use
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
 	var u models.User
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, username, password_hash, api_key, created_at FROM users WHERE username = $1`, username,
-	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.APIKey, &u.CreatedAt)
+		`SELECT id, username, password_hash, api_key, ttl_hours, created_at FROM users WHERE username = $1`, username,
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.APIKey, &u.TTL, &u.CreatedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
 	return &u, err
+}
+
+func (s *Store) GetUserByID(ctx context.Context, id string) (*models.User, error) {
+	var u models.User
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, username, api_key, ttl_hours, created_at FROM users WHERE id = $1`, id,
+	).Scan(&u.ID, &u.Username, &u.APIKey, &u.TTL, &u.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return &u, err
+}
+
+func (s *Store) UpdateTTL(ctx context.Context, userID string, ttlHours int) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE users SET ttl_hours = $1 WHERE id = $2`, ttlHours, userID,
+	)
+	return err
+}
+
+func (s *Store) PurgeExpiredEmails(ctx context.Context) (int64, error) {
+	result, err := s.pool.Exec(ctx,
+		`DELETE FROM emails e
+		 USING users u, mailboxes m
+		 WHERE e.mailbox_id = m.id
+		   AND m.user_id = u.id
+		   AND u.ttl_hours > 0
+		   AND e.received_at < NOW() - (u.ttl_hours || ' hours')::interval`,
+	)
+	return result.RowsAffected(), err
 }
 
 func (s *Store) CreateUser(ctx context.Context, username, passwordHash, apiKey string) (*models.User, error) {

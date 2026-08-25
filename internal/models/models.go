@@ -6,11 +6,12 @@ import (
 )
 
 type User struct {
-	ID           string    `json:"id" db:"id"`
-	Username     string    `json:"username" db:"username"`
-	PasswordHash string    `json:"-" db:"password_hash"`
-	APIKey       string    `json:"api_key,omitempty" db:"api_key"`
-	CreatedAt    time.Time `json:"created_at" db:"created_at"`
+	ID           string        `json:"id" db:"id"`
+	Username     string        `json:"username" db:"username"`
+	PasswordHash string        `json:"-" db:"password_hash"`
+	APIKey       string        `json:"api_key,omitempty" db:"api_key"`
+	TTL          time.Duration `json:"ttl" db:"ttl_hours"`
+	CreatedAt    time.Time     `json:"created_at" db:"created_at"`
 }
 
 type Mailbox struct {

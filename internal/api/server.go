@@ -63,6 +63,7 @@ func (s *Server) Router() http.Handler {
 		r.Use(APIKeyAuth(s.store))
 
 		r.Get("/me", s.getMe)
+		r.Put("/ttl", s.updateTTL)
 		r.Get("/mailboxes", s.listMailboxes)
 		r.Post("/mailboxes", s.createMailbox)
 		r.Delete("/mailboxes/{id}", s.deleteMailbox)
@@ -315,15 +316,40 @@ func (s *Server) forwardEmail(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 	userID := r.Header.Get("X-User-ID")
-	user, err := s.store.GetUserByAPIKey(r.Context(), r.Header.Get("X-API-Key"))
+	user, err := s.store.GetUserByID(r.Context(), userID)
 	if err != nil || user == nil {
 		jsonError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	jsonResponse(w, http.StatusOK, map[string]string{
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"id":       userID,
 		"username": user.Username,
 		"api_key":  user.APIKey,
+		"ttl":      int(user.TTL.Hours()),
+	})
+}
+
+func (s *Server) updateTTL(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		TTLHours int `json:"ttl_hours"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if req.TTLHours < 0 {
+		jsonError(w, http.StatusBadRequest, "ttl_hours must be >= 0")
+		return
+	}
+
+	userID := r.Header.Get("X-User-ID")
+	if err := s.store.UpdateTTL(r.Context(), userID, req.TTLHours); err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"ttl_hours": req.TTLHours,
 	})
 }
 

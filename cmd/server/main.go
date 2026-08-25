@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/email-sandbox/internal/api"
 	"github.com/email-sandbox/internal/store"
@@ -33,6 +34,20 @@ func main() {
 	if err := s.Migrate(ctx); err != nil {
 		log.Fatalf("Failed to run migrations: %v", err)
 	}
+
+	// Background cleanup goroutine
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
+			count, err := s.PurgeExpiredEmails(context.Background())
+			if err != nil {
+				log.Printf("TTL cleanup error: %v", err)
+			} else if count > 0 {
+				log.Printf("TTL cleanup: deleted %d expired email(s)", count)
+			}
+		}
+	}()
 
 	// Create API server
 	webDir := os.Getenv("WEB_DIR")
