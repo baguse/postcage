@@ -279,6 +279,11 @@ func (s *Store) DeleteEmail(ctx context.Context, id string) error {
 	return err
 }
 
+func (s *Store) DeleteAllEmailsInMailbox(ctx context.Context, mailboxID string) (int64, error) {
+	result, err := s.pool.Exec(ctx, `DELETE FROM emails WHERE mailbox_id = $1`, mailboxID)
+	return result.RowsAffected(), err
+}
+
 func (s *Store) GetMailboxByName(ctx context.Context, userID, name string) (*models.Mailbox, error) {
 	var m models.Mailbox
 	err := s.pool.QueryRow(ctx,

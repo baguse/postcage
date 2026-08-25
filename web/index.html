@@ -17,8 +17,10 @@
         .mailbox-item { padding: 10px; cursor: pointer; border-radius: 4px; margin-bottom: 5px; background: #0f3460; }
         .mailbox-item:hover, .mailbox-item.active { background: #e94560; }
         .emails h2 { margin-bottom: 15px; color: #e94560; }
-        .email-item { padding: 12px; cursor: pointer; border-radius: 4px; margin-bottom: 8px; background: #0f3460; }
+        .email-item { padding: 12px; cursor: pointer; border-radius: 4px; margin-bottom: 8px; background: #0f3460; display: flex; align-items: flex-start; gap: 10px; }
         .email-item:hover { background: #1a1a4e; }
+        .email-item input[type="checkbox"] { margin-top: 3px; cursor: pointer; accent-color: #e94560; }
+        .email-item .email-info { flex: 1; min-width: 0; }
         .email-item .from { color: #aaa; font-size: 12px; }
         .email-item .subject { font-weight: bold; margin-top: 5px; }
         .email-item .time { color: #666; font-size: 11px; margin-top: 5px; }
@@ -133,11 +135,16 @@
 
             <div class="panel">
                 <div class="emails" id="emails-panel">
-                    <h2>Emails</h2>
+                    <h2>Emails <button class="btn btn-sm" onclick="loadEmails()" title="Refresh">↻</button></h2>
                     <div class="search-bar">
                         <input type="text" id="search-input" placeholder="Search emails..." onkeyup="handleSearch(event)">
                     </div>
                     <div id="search-results" class="search-results" style="display:none;"></div>
+                    <div id="email-toolbar" style="display: none; margin-bottom: 10px; align-items: center; gap: 10px;">
+                        <input type="checkbox" id="select-all" onchange="toggleSelectAll()" style="accent-color: #e94560;">
+                        <label for="select-all" style="font-size: 12px; cursor: pointer;">Select all</label>
+                        <button class="btn btn-sm btn-ghost" onclick="deleteSelected()" id="delete-selected-btn" style="display:none;">🗑 Delete Selected (<span id="selected-count">0</span>)</button>
+                    </div>
                     <div id="emails-list">
                         <div class="empty">Select a mailbox to view emails</div>
                     </div>
@@ -309,17 +316,24 @@
             currentMailbox = { id, name };
             await loadMailboxes();
             await loadEmails();
+            document.getElementById('purge-btn').style.display = 'block';
         }
 
         async function loadEmails() {
             if (!currentMailbox) return;
             const emails = await api(`/mailboxes/${currentMailbox.id}/emails`);
             const list = document.getElementById('emails-list');
+            document.getElementById('email-toolbar').style.display = emails.length > 0 ? '' : 'none';
+            document.getElementById('select-all').checked = false;
+            updateDeleteBtn();
             list.innerHTML = emails.map(e => `
-                <div class="email-item" onclick="viewEmail('${e.id}')">
-                    <div class="from">${e.from}</div>
-                    <div class="subject">${e.subject || '(no subject)'}</div>
-                    <div class="time">${new Date(e.received_at).toLocaleString()}</div>
+                <div class="email-item" data-id="${e.id}">
+                    <input type="checkbox" class="email-checkbox" value="${e.id}" onchange="updateDeleteBtn()" onclick="event.stopPropagation()">
+                    <div class="email-info" onclick="viewEmail('${e.id}')">
+                        <div class="from">${e.from}</div>
+                        <div class="subject">${e.subject || '(no subject)'}</div>
+                        <div class="time">${new Date(e.received_at).toLocaleString()}</div>
+                    </div>
                 </div>
             `).join('') || '<div class="empty">No emails in this mailbox</div>';
         }
@@ -434,12 +448,38 @@ ${currentEmail.html_body}
             loadEmails();
         }
 
-        // Auto-refresh every 2 seconds
-        setInterval(() => {
-            if (currentMailbox && !currentEmail) {
-                loadEmails();
+        async function deleteAllEmails() {
+            if (!currentMailbox) return;
+            if (!confirm(`Delete ALL emails in "${currentMailbox.name}"? This cannot be undone.`)) return;
+            const result = await api(`/mailboxes/${currentMailbox.id}/emails`, { method: 'DELETE' });
+            alert(`Deleted ${result.deleted} email(s)`);
+            loadEmails();
+        }
+
+        // Selection
+        function toggleSelectAll() {
+            const checked = document.getElementById('select-all').checked;
+            document.querySelectorAll('.email-checkbox').forEach(cb => cb.checked = checked);
+            updateDeleteBtn();
+        }
+
+        function updateDeleteBtn() {
+            const count = document.querySelectorAll('.email-checkbox:checked').length;
+            document.getElementById('selected-count').textContent = count;
+            document.getElementById('delete-selected-btn').style.display = count > 0 ? 'inline-block' : 'none';
+        }
+
+        async function deleteSelected() {
+            const ids = Array.from(document.querySelectorAll('.email-checkbox:checked')).map(cb => cb.value);
+            if (ids.length === 0) return;
+            if (!confirm(`Delete ${ids.length} selected email(s)?`)) return;
+
+            for (const id of ids) {
+                await api(`/emails/${id}`, { method: 'DELETE' });
             }
-        }, 2000);
+            alert(`Deleted ${ids.length} email(s)`);
+            loadEmails();
+        }
 
         // Init: check if logged in
         if (API_KEY) {

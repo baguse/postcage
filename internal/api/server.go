@@ -66,6 +66,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/mailboxes", s.listMailboxes)
 		r.Post("/mailboxes", s.createMailbox)
 		r.Delete("/mailboxes/{id}", s.deleteMailbox)
+		r.Delete("/mailboxes/{id}/emails", s.deleteAllEmails)
 
 		r.Get("/mailboxes/{id}/emails", s.listEmails)
 		r.Get("/emails/{id}", s.getEmail)
@@ -151,6 +152,19 @@ func (s *Server) deleteMailbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, http.StatusOK, map[string]string{"deleted": id})
+}
+
+func (s *Server) deleteAllEmails(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	count, err := s.store.DeleteAllEmailsInMailbox(r.Context(), id)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"deleted": count,
+		"mailbox": id,
+	})
 }
 
 func (s *Server) listEmails(w http.ResponseWriter, r *http.Request) {
