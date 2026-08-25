@@ -5,9 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"net/mail"
 	"net/http"
 	"path/filepath"
 
+	"github.com/email-sandbox/internal/models"
 	"github.com/email-sandbox/internal/store"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -71,6 +73,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/emails/{id}/raw", s.getRawEmail)
 		r.Get("/attachments/{id}", s.getAttachment)
 		r.Get("/search", s.searchEmails)
+		r.Post("/emails/{id}/forward", s.forwardEmail)
 	})
 
 	// Health check
@@ -231,6 +234,69 @@ func (s *Server) searchEmails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, http.StatusOK, emails)
+}
+
+func (s *Server) forwardEmail(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	var req struct {
+		To []string `json:"to"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if len(req.To) == 0 {
+		jsonError(w, http.StatusBadRequest, "at least one recipient required")
+		return
+	}
+
+	// Get the original email
+	orig, err := s.store.GetEmail(r.Context(), id)
+	if err != nil || orig == nil {
+		jsonError(w, http.StatusNotFound, "email not found")
+		return
+	}
+
+	// Get the original user's mailbox to store forwarded copy
+	userID := r.Header.Get("X-User-ID")
+	mailboxes, err := s.store.GetMailboxesByUser(r.Context(), userID)
+	if err != nil || len(mailboxes) == 0 {
+		jsonError(w, http.StatusInternalServerError, "no mailbox found")
+		return
+	}
+
+	// Parse To addresses
+	var toAddrs []mail.Address
+	for _, to := range req.To {
+		addr, err := mail.ParseAddress(to)
+		if err == nil {
+			toAddrs = append(toAddrs, *addr)
+		}
+	}
+
+	// Create forwarded email record
+	fwdEmail := &models.Email{
+		MailboxID:  mailboxes[0].ID,
+		FromAddr:   orig.FromAddr,
+		ToAddrs:    toAddrs,
+		CCAddrs:    orig.CCAddrs,
+		Subject:    "Fwd: " + orig.Subject,
+		RawEmail:   orig.RawEmail,
+		HTMLBody:   orig.HTMLBody,
+		TextBody:   orig.TextBody,
+	}
+
+	if err := s.store.CreateEmail(r.Context(), fwdEmail); err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"forwarded": true,
+		"id":        fwdEmail.ID,
+		"to":        req.To,
+	})
 }
 
 func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {

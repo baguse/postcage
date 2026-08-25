@@ -146,6 +146,7 @@
                 <div class="email-view" id="email-view" style="display: none;">
                     <div class="header">
                         <button class="btn btn-sm" onclick="showEmails()">← Back</button>
+                        <button class="btn btn-sm" onclick="showForwardModal()">Forward</button>
                         <button class="btn btn-sm" onclick="deleteCurrentEmail()" style="float: right;">Delete</button>
                     </div>
                     <div class="header">
@@ -161,6 +162,21 @@
                     </div>
                     <div id="email-body"></div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Forward Modal -->
+    <div id="forward-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:1000;">
+        <div style="max-width:400px; margin:100px auto; background:#16213e; border-radius:8px; padding:20px;">
+            <h3 style="color:#e94560; margin-bottom:15px;">Forward Email</h3>
+            <div class="form-group">
+                <label>To (comma separated for multiple)</label>
+                <input type="text" id="forward-to" placeholder="recipient@localhost">
+            </div>
+            <div style="display:flex; gap:10px; margin-top:15px;">
+                <button class="btn" onclick="forwardEmail()" style="flex:1;">Forward</button>
+                <button class="btn btn-ghost" onclick="closeForwardModal()" style="flex:1;">Cancel</button>
             </div>
         </div>
     </div>
@@ -475,6 +491,37 @@ ${currentEmail.html_body}
                     <div class="time">${new Date(e.received_at).toLocaleString()}</div>
                 </div>
             `).join('') || '<div class="empty">No results found</div>';
+        }
+
+        // Forward
+        function showForwardModal() {
+            document.getElementById('forward-modal').style.display = 'block';
+            document.getElementById('forward-to').value = '';
+            document.getElementById('forward-to').focus();
+        }
+
+        function closeForwardModal() {
+            document.getElementById('forward-modal').style.display = 'none';
+        }
+
+        async function forwardEmail() {
+            if (!currentEmail) return;
+            const toInput = document.getElementById('forward-to').value.trim();
+            if (!toInput) {
+                alert('Please enter at least one recipient');
+                return;
+            }
+            const to = toInput.split(',').map(s => s.trim()).filter(s => s);
+            try {
+                await api(`/emails/${currentEmail.id}/forward`, {
+                    method: 'POST',
+                    body: JSON.stringify({ to })
+                });
+                closeForwardModal();
+                alert('Email forwarded successfully!');
+            } catch (e) {
+                alert('Failed to forward email: ' + e.message);
+            }
         }
     </script>
 </body>

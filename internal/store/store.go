@@ -454,3 +454,14 @@ func (s *Store) SearchEmails(ctx context.Context, userID, query string) ([]model
 	}
 	return emails, nil
 }
+
+func (s *Store) GetRawEmail(ctx context.Context, id string) ([]byte, error) {
+	var raw []byte
+	err := s.pool.QueryRow(ctx,
+		`SELECT raw_email FROM emails WHERE id = $1`, id,
+	).Scan(&raw)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return raw, err
+}
