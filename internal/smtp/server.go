@@ -9,6 +9,7 @@ import (
 	"net/mail"
 	"strings"
 
+	"github.com/email-sandbox/internal/logstream"
 	"github.com/email-sandbox/internal/mailparser"
 	"github.com/email-sandbox/internal/models"
 	"github.com/email-sandbox/internal/store"
@@ -18,27 +19,29 @@ import (
 )
 
 type Backend struct {
-	store *store.Store
+	store       *store.Store
+	broadcaster *logstream.Broadcaster
 }
 
 var _ smtp.AuthSession = (*Session)(nil)
 
-func NewBackend(s *store.Store) *Backend {
-	return &Backend{store: s}
+func NewBackend(s *store.Store, b *logstream.Broadcaster) *Backend {
+	return &Backend{store: s, broadcaster: b}
 }
 
 func (bkd *Backend) NewSession(_ *smtp.Conn) (smtp.Session, error) {
-	s := &Session{store: bkd.store}
+	s := &Session{store: bkd.store, broadcaster: bkd.broadcaster}
 	_, isAuth := interface{}(s).(smtp.AuthSession)
 	log.Printf("NewSession called, implements AuthSession: %v", isAuth)
 	return s, nil
 }
 
 type Session struct {
-	store    *store.Store
-	from     string
-	to       []string
-	user     *models.User
+	store       *store.Store
+	broadcaster *logstream.Broadcaster
+	from        string
+	to          []string
+	user        *models.User
 }
 
 func (s *Session) AuthPlain(username, password string) error {
@@ -54,6 +57,9 @@ func (s *Session) AuthPlain(username, password string) error {
 
 	s.user = user
 	log.Printf("SMTP Auth: %s (user_id=%s)", username, user.ID)
+	if s.broadcaster != nil {
+		s.broadcaster.Log("auth", fmt.Sprintf("User authenticated: %s", username), "")
+	}
 	return nil
 }
 
@@ -204,6 +210,14 @@ func (s *Session) Data(r io.Reader) error {
 		log.Printf("   Attach:   %d file(s)", len(parsed.Attachments))
 	}
 	log.Printf("   Preview:  http://localhost:8080/#email=%s", email.ID)
+
+	if s.broadcaster != nil {
+		details := fmt.Sprintf("From: %s\nTo: %v\nSubject: %s", s.from, s.to, email.Subject)
+		if len(parsed.Attachments) > 0 {
+			details += fmt.Sprintf("\nAttachments: %d file(s)", len(parsed.Attachments))
+		}
+		s.broadcaster.Log("email", fmt.Sprintf("Email received from %s", username), details)
+	}
 	return nil
 }
 

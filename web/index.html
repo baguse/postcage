@@ -44,6 +44,17 @@
         .attachment-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
         .att-name { font-weight: bold; }
         .att-size { color: #aaa; font-size: 12px; }
+        .logs-panel { grid-column: 1 / -1; background: #16213e; border-radius: 8px; padding: 15px; max-height: 300px; overflow-y: auto; }
+        .logs-panel h3 { color: #e94560; margin-bottom: 10px; font-size: 14px; }
+        .log-entry { font-family: monospace; font-size: 12px; padding: 6px 10px; border-bottom: 1px solid #0f3460; }
+        .log-entry .log-time { color: #666; margin-right: 8px; }
+        .log-entry .log-type { color: #e94560; font-weight: bold; margin-right: 8px; }
+        .log-entry .log-msg { color: #eee; }
+        .log-entry .log-details { color: #aaa; white-space: pre-wrap; margin-top: 4px; padding-left: 20px; }
+        .log-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+        .log-dot.email { background: #4ade80; }
+        .log-dot.auth { background: #60a5fa; }
+        .log-dot.error { background: #f87171; }
 
         /* Auth styles */
         .auth-container { max-width: 400px; margin: 100px auto; }
@@ -187,6 +198,12 @@
         </div>
     </div>
 
+    <!-- Logs Panel -->
+    <div id="logs-panel" class="logs-panel" style="display:none;">
+        <h3>📡 Live SMTP Logs <span id="log-status" style="font-weight:normal; color:#666; font-size:11px;"></span></h3>
+        <div id="logs-list"></div>
+    </div>
+
     <!-- Forward Modal -->
     <div id="forward-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:1000;">
         <div style="max-width:400px; margin:100px auto; background:#16213e; border-radius:8px; padding:20px;">
@@ -297,9 +314,11 @@
         function showApp() {
             document.getElementById('auth-screen').style.display = 'none';
             document.getElementById('app-screen').style.display = 'block';
+            document.getElementById('logs-panel').style.display = 'block';
             document.getElementById('current-username').textContent = localStorage.getItem('username') || '';
             loadMailboxes();
             loadTTL();
+            connectLogs();
         }
 
         async function loadTTL() {
@@ -317,6 +336,56 @@
                 method: 'PUT',
                 body: JSON.stringify({ ttl_hours: hours })
             });
+        }
+
+        // WebSocket Logs
+        let ws = null;
+        function connectLogs() {
+            const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${protocol}//${location.host}/api/ws`);
+
+            ws.onopen = () => {
+                document.getElementById('log-status').textContent = '● connected';
+                document.getElementById('log-status').style.color = '#4ade80';
+            };
+
+            ws.onmessage = (event) => {
+                const entry = JSON.parse(event.data);
+                addLogEntry(entry);
+            };
+
+            ws.onclose = () => {
+                document.getElementById('log-status').textContent = '● disconnected';
+                document.getElementById('log-status').style.color = '#f87171';
+                setTimeout(connectLogs, 3000);
+            };
+
+            ws.onerror = () => {
+                ws.close();
+            };
+        }
+
+        function addLogEntry(entry) {
+            const list = document.getElementById('logs-list');
+            const empty = list.querySelector('.empty');
+            if (empty) empty.remove();
+
+            const div = document.createElement('div');
+            div.className = 'log-entry';
+            const time = new Date(entry.timestamp).toLocaleTimeString();
+            div.innerHTML = `
+                <span class="log-time">${time}</span>
+                <span class="log-dot ${entry.type}"></span>
+                <span class="log-type">[${entry.type.toUpperCase()}]</span>
+                <span class="log-msg">${entry.message}</span>
+                ${entry.details ? `<div class="log-details">${entry.details}</div>` : ''}
+            `;
+            list.insertBefore(div, list.firstChild);
+
+            // Keep max 100 entries
+            while (list.children.length > 100) {
+                list.removeChild(list.lastChild);
+            }
         }
 
         // API helper

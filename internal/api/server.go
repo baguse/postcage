@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 
+	"github.com/email-sandbox/internal/logstream"
 	"github.com/email-sandbox/internal/models"
 	"github.com/email-sandbox/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -18,12 +19,13 @@ import (
 )
 
 type Server struct {
-	store *store.Store
-	webDir string
+	store       *store.Store
+	webDir      string
+	broadcaster *logstream.Broadcaster
 }
 
-func NewServer(s *store.Store, webDir string) *Server {
-	return &Server{store: s, webDir: webDir}
+func NewServer(s *store.Store, webDir string, broadcaster *logstream.Broadcaster) *Server {
+	return &Server{store: s, webDir: webDir, broadcaster: broadcaster}
 }
 
 func (s *Server) Router() http.Handler {
@@ -57,6 +59,7 @@ func (s *Server) Router() http.Handler {
 	// Public routes
 	r.Post("/api/register", s.register)
 	r.Post("/api/login", s.login)
+	r.Get("/api/ws", s.handleWebSocket)
 
 	// API routes
 	r.Route("/api", func(r chi.Router) {
@@ -249,6 +252,10 @@ func (s *Server) searchEmails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, http.StatusOK, emails)
+}
+
+func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
+	s.broadcaster.HandleWebSocket(w, r)
 }
 
 func (s *Server) forwardEmail(w http.ResponseWriter, r *http.Request) {

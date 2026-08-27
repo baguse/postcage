@@ -3,12 +3,17 @@ package main
 import (
 	"context"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/email-sandbox/internal/api"
+	"github.com/email-sandbox/internal/logstream"
+	smtplib "github.com/email-sandbox/internal/smtp"
 	"github.com/email-sandbox/internal/store"
+	"github.com/emersion/go-smtp"
+	_ "github.com/lib/pq"
 )
 
 func main() {
@@ -17,9 +22,14 @@ func main() {
 		connStr = "postgres://admin:secret@localhost:6547/email-ssandbox?sslmode=disable"
 	}
 
-	addr := os.Getenv("HTTP_ADDR")
-	if addr == "" {
-		addr = ":8080"
+	httpAddr := os.Getenv("HTTP_ADDR")
+	if httpAddr == "" {
+		httpAddr = ":8080"
+	}
+
+	smtpAddr := os.Getenv("SMTP_ADDR")
+	if smtpAddr == "" {
+		smtpAddr = "0.0.0.0:1025"
 	}
 
 	ctx := context.Background()
@@ -49,15 +59,40 @@ func main() {
 		}
 	}()
 
-	// Create API server
+	// Shared broadcaster
+	broadcaster := logstream.NewBroadcaster()
+
+	// Start SMTP server
+	go func() {
+		backend := smtplib.NewBackend(s, broadcaster)
+		smtpServer := smtp.NewServer(backend)
+		smtpServer.Addr = smtpAddr
+		smtpServer.Domain = "localhost"
+		smtpServer.ReadTimeout = 30 * time.Second
+		smtpServer.WriteTimeout = 30 * time.Second
+		smtpServer.MaxMessageBytes = 1024 * 1024
+		smtpServer.MaxRecipients = 50
+		smtpServer.AllowInsecureAuth = true
+
+		ln, err := net.Listen("tcp", smtpAddr)
+		if err != nil {
+			log.Fatalf("Failed to listen on %s: %v", smtpAddr, err)
+		}
+		log.Printf("SMTP server listening on %s", ln.Addr().String())
+		if err := smtpServer.Serve(ln); err != nil {
+			log.Fatalf("SMTP server error: %v", err)
+		}
+	}()
+
+	// Start HTTP server
 	webDir := os.Getenv("WEB_DIR")
 	if webDir == "" {
 		webDir = "web"
 	}
-	server := api.NewServer(s, webDir)
+	server := api.NewServer(s, webDir, broadcaster)
 
-	log.Printf("Starting HTTP server on %s", addr)
-	if err := http.ListenAndServe(addr, server.Router()); err != nil {
+	log.Printf("HTTP server listening on %s", httpAddr)
+	if err := http.ListenAndServe(httpAddr, server.Router()); err != nil {
 		log.Fatalf("HTTP server error: %v", err)
 	}
 }
