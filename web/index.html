@@ -178,8 +178,14 @@
                 <div class="email-view" id="email-view" style="display: none;">
                     <div class="header">
                         <button class="btn btn-sm" onclick="showEmails()">← Back</button>
+                        <button class="btn btn-sm" onclick="showRaw()">Raw</button>
                         <button class="btn btn-sm" onclick="showForwardModal()">Forward</button>
                         <button class="btn btn-sm" onclick="deleteCurrentEmail()" style="float: right;">Delete</button>
+                    </div>
+                    <div class="header" id="email-headers-section" style="display:none;">
+                        <h3 id="email-raw-title" style="color:#e94560; margin-bottom:10px;">Email Headers</h3>
+                        <pre id="email-raw-headers" style="background:#0f3460; padding:15px; border-radius:4px; font-size:12px; overflow-x:auto; white-space:pre-wrap; word-break:break-all;"></pre>
+                        <button class="btn btn-sm" onclick="hideHeaders()" style="margin-top:10px;">Close Headers</button>
                     </div>
                     <div class="header">
                         <h3 id="email-subject"></h3>
@@ -443,6 +449,7 @@
             currentEmail = await api(`/emails/${id}`);
             document.getElementById('emails-panel').style.display = 'none';
             document.getElementById('email-view').style.display = 'block';
+            document.getElementById('email-headers-section').style.display = 'none';
             document.getElementById('email-subject').textContent = currentEmail.subject || '(no subject)';
             document.getElementById('email-from').textContent = currentEmail.from;
             document.getElementById('email-to').textContent = currentEmail.to?.map(a => a.Address || a).join(', ') || 'N/A';
@@ -528,6 +535,7 @@ ${currentEmail.html_body}
         function showEmails() {
             document.getElementById('emails-panel').style.display = 'block';
             document.getElementById('email-view').style.display = 'none';
+            document.getElementById('email-headers-section').style.display = 'none';
             currentEmail = null;
         }
 
@@ -643,6 +651,22 @@ ${currentEmail.html_body}
 
         function closeForwardModal() {
             document.getElementById('forward-modal').style.display = 'none';
+        }
+
+        // Raw email view
+        async function showRaw() {
+            if (!currentEmail) return;
+            const raw = await fetch(`/api/emails/${currentEmail.id}/raw`, {
+                headers: { 'X-API-Key': API_KEY }
+            }).then(r => r.text());
+
+            document.getElementById('email-raw-headers').textContent = raw;
+            document.getElementById('email-raw-title').textContent = 'Raw Email';
+            document.getElementById('email-headers-section').style.display = 'block';
+        }
+
+        function hideHeaders() {
+            document.getElementById('email-headers-section').style.display = 'none';
         }
 
         async function forwardEmail() {
