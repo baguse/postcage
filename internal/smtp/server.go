@@ -109,29 +109,41 @@ func (s *Session) Data(r io.Reader) error {
 
 	ctx := context.Background()
 
-	// Determine mailbox: use authenticated user's inbox, or route by recipient
+	// Determine mailbox from recipient address
+	// Format: [mailbox].[username]@localhost or [username]@localhost
 	var mailbox *models.Mailbox
 	var user *models.User
+	mailboxName := "inbox"
 
-	if s.user != nil {
-		// Authenticated user -> their inbox
-		user = s.user
-		mailbox, err = s.store.FindOrCreateMailbox(ctx, user.ID, "inbox")
-	} else {
-		// No auth -> route by recipient address
-		username := ""
-		if len(s.to) > 0 {
-			parts := strings.SplitN(s.to[0], "@", 2)
-			if len(parts) == 2 {
-				username = parts[0]
-			}
+	// Always try to parse the To address for routing
+	localPart := ""
+	if len(s.to) > 0 {
+		parts := strings.SplitN(s.to[0], "@", 2)
+		if len(parts) == 2 {
+			localPart = parts[0]
 		}
-		if username != "" {
+	}
+
+	if localPart != "" {
+		dotIdx := strings.Index(localPart, ".")
+		if dotIdx > 0 {
+			mailboxName = localPart[:dotIdx]
+			username := localPart[dotIdx+1:]
 			user, _ = s.store.GetUserByUsername(ctx, username)
-			if user != nil {
-				mailbox, _ = s.store.FindOrCreateMailbox(ctx, user.ID, "inbox")
+		} else {
+			// Authenticated user -> their inbox; otherwise lookup by username
+			if s.user != nil {
+				user = s.user
+			} else {
+				user, _ = s.store.GetUserByUsername(ctx, localPart)
 			}
 		}
+	} else if s.user != nil {
+		user = s.user
+	}
+
+	if user != nil {
+		mailbox, err = s.store.FindOrCreateMailbox(ctx, user.ID, mailboxName)
 	}
 
 	if mailbox == nil {

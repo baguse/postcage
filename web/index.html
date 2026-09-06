@@ -14,8 +14,11 @@
         .layout { display: grid; grid-template-columns: 300px 1fr; gap: 20px; }
         .panel { background: #16213e; border-radius: 8px; padding: 20px; }
         .mailboxes h2 { margin-bottom: 15px; color: #e94560; }
-        .mailbox-item { padding: 10px; cursor: pointer; border-radius: 4px; margin-bottom: 5px; background: #0f3460; }
+        .mailbox-item { padding: 10px; cursor: pointer; border-radius: 4px; margin-bottom: 5px; background: #0f3460; display: flex; justify-content: space-between; align-items: center; }
         .mailbox-item:hover, .mailbox-item.active { background: #e94560; }
+        .mailbox-item .del-btn { background: none; border: none; color: #888; cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 3px; }
+        .mailbox-item .del-btn:hover { color: #f87171; background: rgba(248,113,113,0.2); }
+        .mailbox-item:hover .del-btn { color: #ccc; }
         .emails h2 { margin-bottom: 15px; color: #e94560; }
         .email-item { padding: 12px; cursor: pointer; border-radius: 4px; margin-bottom: 8px; background: #0f3460; display: flex; align-items: flex-start; gap: 10px; }
         .email-item:hover { background: #1a1a4e; }
@@ -412,9 +415,9 @@
             const mailboxes = await api('/mailboxes');
             const list = document.getElementById('mailboxes-list');
             list.innerHTML = mailboxes.map(m => `
-                <div class="mailbox-item ${currentMailbox?.id === m.id ? 'active' : ''}" 
-                     onclick="selectMailbox('${m.id}', '${m.name}')">
-                    ${m.name}
+                <div class="mailbox-item ${currentMailbox?.id === m.id ? 'active' : ''}" onclick="selectMailbox('${m.id}', '${m.name}')">
+                    <span>${m.name}</span>
+                    <button class="del-btn" onclick="event.stopPropagation(); deleteMailbox('${m.id}', '${m.name}')" title="Delete mailbox">&times;</button>
                 </div>
             `).join('') || '<div class="empty">No mailboxes yet</div>';
         }
@@ -546,6 +549,17 @@ ${currentEmail.html_body}
                 method: 'POST',
                 body: JSON.stringify({ name })
             });
+            await loadMailboxes();
+        }
+
+        async function deleteMailbox(id, name) {
+            if (!confirm(`Delete mailbox "${name}" and ALL its emails?`)) return;
+            await api(`/mailboxes/${id}`, { method: 'DELETE' });
+            if (currentMailbox?.id === id) {
+                currentMailbox = null;
+                document.getElementById('emails-list').innerHTML = '<div class="empty">Select a mailbox to view emails</div>';
+                document.getElementById('email-toolbar').style.display = 'none';
+            }
             await loadMailboxes();
         }
 
