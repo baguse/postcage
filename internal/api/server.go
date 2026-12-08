@@ -5,8 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
-	"net/mail"
 	"net/http"
+	"net/mail"
+	"net/url"
 	"path/filepath"
 
 	"github.com/email-sandbox/internal/logstream"
@@ -79,6 +80,12 @@ func (s *Server) Router() http.Handler {
 		r.Get("/attachments/{id}", s.getAttachment)
 		r.Get("/search", s.searchEmails)
 		r.Post("/emails/{id}/forward", s.forwardEmail)
+
+		r.Get("/webhooks", s.listWebhooks)
+		r.Post("/webhooks", s.createWebhook)
+		r.Delete("/webhooks/{id}", s.deleteWebhook)
+		r.Put("/webhooks/{id}/toggle", s.toggleWebhook)
+		r.Get("/webhooks/{id}/logs", s.getWebhookLogs)
 	})
 
 	// Health check
@@ -433,6 +440,125 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		"username": user.Username,
 		"api_key":  user.APIKey,
 	})
+}
+
+func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	webhooks, err := s.store.GetWebhooksByUser(r.Context(), userID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if webhooks == nil {
+		webhooks = []models.Webhook{}
+	}
+	jsonResponse(w, http.StatusOK, webhooks)
+}
+
+func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	var req models.CreateWebhookRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+
+	parsedURL, err := url.ParseRequestURI(req.URL)
+	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
+		jsonError(w, http.StatusBadRequest, "valid http/https url is required")
+		return
+	}
+
+	if req.Events == "" {
+		req.Events = "email.received"
+	}
+
+	wh, err := s.store.CreateWebhook(r.Context(), userID, req.URL, req.Secret, req.Events)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusCreated, wh)
+}
+
+func (s *Server) deleteWebhook(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	id := chi.URLParam(r, "id")
+
+	wh, err := s.store.GetWebhookByID(r.Context(), id)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if wh == nil {
+		jsonError(w, http.StatusNotFound, "webhook not found")
+		return
+	}
+	if wh.UserID != userID {
+		jsonError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	if err := s.store.DeleteWebhook(r.Context(), id, userID); err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) toggleWebhook(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	id := chi.URLParam(r, "id")
+
+	wh, err := s.store.GetWebhookByID(r.Context(), id)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if wh == nil {
+		jsonError(w, http.StatusNotFound, "webhook not found")
+		return
+	}
+	if wh.UserID != userID {
+		jsonError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	if err := s.store.ToggleWebhook(r.Context(), id, userID); err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	wh.Active = !wh.Active
+	jsonResponse(w, http.StatusOK, wh)
+}
+
+func (s *Server) getWebhookLogs(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	id := chi.URLParam(r, "id")
+
+	wh, err := s.store.GetWebhookByID(r.Context(), id)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if wh == nil {
+		jsonError(w, http.StatusNotFound, "webhook not found")
+		return
+	}
+	if wh.UserID != userID {
+		jsonError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	logs, err := s.store.GetWebhookLogs(r.Context(), id, 50)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if logs == nil {
+		logs = []models.WebhookLog{}
+	}
+	jsonResponse(w, http.StatusOK, logs)
 }
 
 func generateAPIKey() string {

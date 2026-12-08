@@ -12,6 +12,7 @@ import (
 	"github.com/email-sandbox/internal/logstream"
 	smtplib "github.com/email-sandbox/internal/smtp"
 	"github.com/email-sandbox/internal/store"
+	"github.com/email-sandbox/internal/webhook"
 	"github.com/emersion/go-smtp"
 	_ "github.com/lib/pq"
 )
@@ -59,12 +60,13 @@ func main() {
 		}
 	}()
 
-	// Shared broadcaster
+	// Shared broadcaster & webhook dispatcher
 	broadcaster := logstream.NewBroadcaster()
+	dispatcher := webhook.NewDispatcher(s)
 
 	// Start SMTP server
 	go func() {
-		backend := smtplib.NewBackend(s, broadcaster)
+		backend := smtplib.NewBackend(s, broadcaster, dispatcher)
 		smtpServer := smtp.NewServer(backend)
 		smtpServer.Addr = smtpAddr
 		smtpServer.Domain = "localhost"

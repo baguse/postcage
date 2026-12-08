@@ -48,3 +48,29 @@ type Attachment struct {
 type CreateMailboxRequest struct {
 	Name string `json:"name"`
 }
+
+type Webhook struct {
+	ID        string    `json:"id" db:"id"`
+	UserID    string    `json:"user_id" db:"user_id"`
+	URL       string    `json:"url" db:"url"`
+	Secret    string    `json:"secret,omitempty" db:"secret"`
+	Events    string    `json:"events" db:"events"`
+	Active    bool      `json:"active" db:"active"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+}
+
+type WebhookLog struct {
+	ID         string    `json:"id" db:"id"`
+	WebhookID  string    `json:"webhook_id" db:"webhook_id"`
+	EmailID    string    `json:"email_id" db:"email_id"`
+	StatusCode int       `json:"status_code" db:"status_code"`
+	Response   string    `json:"response" db:"response"`
+	Success    bool      `json:"success" db:"success"`
+	CreatedAt  time.Time `json:"created_at" db:"created_at"`
+}
+
+type CreateWebhookRequest struct {
+	URL    string `json:"url"`
+	Secret string `json:"secret"`
+	Events string `json:"events"`
+}

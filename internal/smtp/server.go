@@ -13,6 +13,7 @@ import (
 	"github.com/email-sandbox/internal/mailparser"
 	"github.com/email-sandbox/internal/models"
 	"github.com/email-sandbox/internal/store"
+	"github.com/email-sandbox/internal/webhook"
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
 	"golang.org/x/crypto/bcrypt"
@@ -21,16 +22,17 @@ import (
 type Backend struct {
 	store       *store.Store
 	broadcaster *logstream.Broadcaster
+	dispatcher  *webhook.Dispatcher
 }
 
 var _ smtp.AuthSession = (*Session)(nil)
 
-func NewBackend(s *store.Store, b *logstream.Broadcaster) *Backend {
-	return &Backend{store: s, broadcaster: b}
+func NewBackend(s *store.Store, b *logstream.Broadcaster, d *webhook.Dispatcher) *Backend {
+	return &Backend{store: s, broadcaster: b, dispatcher: d}
 }
 
 func (bkd *Backend) NewSession(_ *smtp.Conn) (smtp.Session, error) {
-	s := &Session{store: bkd.store, broadcaster: bkd.broadcaster}
+	s := &Session{store: bkd.store, broadcaster: bkd.broadcaster, dispatcher: bkd.dispatcher}
 	_, isAuth := interface{}(s).(smtp.AuthSession)
 	log.Printf("NewSession called, implements AuthSession: %v", isAuth)
 	return s, nil
@@ -39,6 +41,7 @@ func (bkd *Backend) NewSession(_ *smtp.Conn) (smtp.Session, error) {
 type Session struct {
 	store       *store.Store
 	broadcaster *logstream.Broadcaster
+	dispatcher  *webhook.Dispatcher
 	from        string
 	to          []string
 	user        *models.User
@@ -155,12 +158,21 @@ func (s *Session) Data(r io.Reader) error {
 		return fmt.Errorf("failed to find or create mailbox")
 	}
 
-	// Parse To addresses
+	// Parse To addresses from email header (not SMTP envelope which includes all recipients)
 	var toAddrs []mail.Address
-	for _, to := range s.to {
-		addr, err := mail.ParseAddress(to)
+	for _, to := range parsed.To {
+		addrs, err := mail.ParseAddressList(to)
 		if err == nil {
-			toAddrs = append(toAddrs, *addr)
+			for _, a := range addrs {
+				toAddrs = append(toAddrs, *a)
+			}
+		}
+	}
+	if len(toAddrs) == 0 {
+		for _, to := range s.to {
+			if addr, err := mail.ParseAddress(to); err == nil {
+				toAddrs = append(toAddrs, *addr)
+			}
 		}
 	}
 
@@ -229,6 +241,10 @@ func (s *Session) Data(r io.Reader) error {
 			details += fmt.Sprintf("\nAttachments: %d file(s)", len(parsed.Attachments))
 		}
 		s.broadcaster.Log("email", fmt.Sprintf("Email received from %s", username), details)
+	}
+
+	if s.dispatcher != nil && mailbox.UserID != "" {
+		s.dispatcher.Dispatch(mailbox.UserID, *email)
 	}
 	return nil
 }

@@ -99,6 +99,35 @@ func (s *Store) Migrate(ctx context.Context) error {
 	)`)
 	s.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_attachments_email ON attachments(email_id)`)
 
+	webhookQueries := []string{
+		`CREATE TABLE IF NOT EXISTS webhooks (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+			url TEXT NOT NULL,
+			secret TEXT NOT NULL DEFAULT '',
+			events TEXT NOT NULL DEFAULT 'email.received',
+			active BOOLEAN NOT NULL DEFAULT true,
+			created_at TIMESTAMPTZ DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS webhook_logs (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			webhook_id UUID REFERENCES webhooks(id) ON DELETE CASCADE,
+			email_id UUID REFERENCES emails(id) ON DELETE CASCADE,
+			status_code INTEGER NOT NULL DEFAULT 0,
+			response TEXT NOT NULL DEFAULT '',
+			success BOOLEAN NOT NULL DEFAULT false,
+			created_at TIMESTAMPTZ DEFAULT NOW()
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_webhooks_user ON webhooks(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_webhook_logs_webhook ON webhook_logs(webhook_id, created_at DESC)`,
+	}
+
+	for _, q := range webhookQueries {
+		if _, err := s.pool.Exec(ctx, q); err != nil {
+			return fmt.Errorf("webhook migration failed: %w\nQuery: %s", err, q)
+		}
+	}
+
 	return nil
 }
 
@@ -500,4 +529,111 @@ func (s *Store) GetRawEmail(ctx context.Context, id string) ([]byte, error) {
 		return nil, nil
 	}
 	return raw, err
+}
+
+// Webhook operations
+
+func (s *Store) CreateWebhook(ctx context.Context, userID, url, secret, events string) (*models.Webhook, error) {
+	var w models.Webhook
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO webhooks (user_id, url, secret, events) VALUES ($1, $2, $3, $4) RETURNING id, user_id, url, secret, events, active, created_at`,
+		userID, url, secret, events,
+	).Scan(&w.ID, &w.UserID, &w.URL, &w.Secret, &w.Events, &w.Active, &w.CreatedAt)
+	return &w, err
+}
+
+func (s *Store) GetWebhooksByUser(ctx context.Context, userID string) ([]models.Webhook, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, user_id, url, secret, events, active, created_at FROM webhooks WHERE user_id = $1 ORDER BY created_at DESC`, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var webhooks []models.Webhook
+	for rows.Next() {
+		var w models.Webhook
+		if err := rows.Scan(&w.ID, &w.UserID, &w.URL, &w.Secret, &w.Events, &w.Active, &w.CreatedAt); err != nil {
+			return nil, err
+		}
+		webhooks = append(webhooks, w)
+	}
+	return webhooks, nil
+}
+
+func (s *Store) GetWebhookByID(ctx context.Context, id string) (*models.Webhook, error) {
+	var w models.Webhook
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, user_id, url, secret, events, active, created_at FROM webhooks WHERE id = $1`, id,
+	).Scan(&w.ID, &w.UserID, &w.URL, &w.Secret, &w.Events, &w.Active, &w.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return &w, err
+}
+
+func (s *Store) DeleteWebhook(ctx context.Context, id, userID string) error {
+	_, err := s.pool.Exec(ctx,
+		`DELETE FROM webhooks WHERE id = $1 AND user_id = $2`, id, userID,
+	)
+	return err
+}
+
+func (s *Store) ToggleWebhook(ctx context.Context, id, userID string) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE webhooks SET active = NOT active WHERE id = $1 AND user_id = $2`, id, userID,
+	)
+	return err
+}
+
+func (s *Store) GetActiveWebhooksByUser(ctx context.Context, userID string) ([]models.Webhook, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, user_id, url, secret, events, active, created_at FROM webhooks WHERE user_id = $1 AND active = true`, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var webhooks []models.Webhook
+	for rows.Next() {
+		var w models.Webhook
+		if err := rows.Scan(&w.ID, &w.UserID, &w.URL, &w.Secret, &w.Events, &w.Active, &w.CreatedAt); err != nil {
+			return nil, err
+		}
+		webhooks = append(webhooks, w)
+	}
+	return webhooks, nil
+}
+
+func (s *Store) CreateWebhookLog(ctx context.Context, webhookID, emailID string, statusCode int, response string, success bool) error {
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO webhook_logs (webhook_id, email_id, status_code, response, success) VALUES ($1, $2, $3, $4, $5)`,
+		webhookID, emailID, statusCode, response, success,
+	)
+	return err
+}
+
+func (s *Store) GetWebhookLogs(ctx context.Context, webhookID string, limit int) ([]models.WebhookLog, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, webhook_id, email_id, status_code, response, success, created_at FROM webhook_logs WHERE webhook_id = $1 ORDER BY created_at DESC LIMIT $2`, webhookID, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var logs []models.WebhookLog
+	for rows.Next() {
+		var l models.WebhookLog
+		if err := rows.Scan(&l.ID, &l.WebhookID, &l.EmailID, &l.StatusCode, &l.Response, &l.Success, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		logs = append(logs, l)
+	}
+	return logs, nil
 }
