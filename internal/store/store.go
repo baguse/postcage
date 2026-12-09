@@ -139,7 +139,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 func (s *Store) GetUserByAPIKey(ctx context.Context, apiKey string) (*models.User, error) {
 	var u models.User
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, username, api_key, created_at FROM users WHERE api_key = $1`, apiKey,
+		`SELECT id, COALESCE(username, ''), api_key, created_at FROM users WHERE api_key = $1`, apiKey,
 	).Scan(&u.ID, &u.Username, &u.APIKey, &u.CreatedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil

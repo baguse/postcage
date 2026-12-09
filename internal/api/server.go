@@ -105,7 +105,7 @@ func APIKeyAuth(s *store.Store) func(http.Handler) http.Handler {
 				return
 			}
 
-			user, err := s.FindOrCreateUser(r.Context(), apiKey)
+			user, err := s.GetUserByAPIKey(r.Context(), apiKey)
 			if err != nil {
 				log.Printf("Auth error: %v", err)
 				jsonError(w, http.StatusInternalServerError, "internal error")
