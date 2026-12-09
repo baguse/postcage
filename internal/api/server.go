@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"net/mail"
 	"path/filepath"
+	"regexp"
+	"sync"
+	"time"
 
 	"github.com/email-sandbox/internal/logstream"
 	"github.com/email-sandbox/internal/models"
@@ -19,6 +23,48 @@ import (
 	"github.com/go-chi/cors"
 	"golang.org/x/crypto/bcrypt"
 )
+
+var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{3,64}$`)
+
+type authRateLimiter struct {
+	mu       sync.Mutex
+	attempts map[string][]time.Time
+}
+
+func newAuthRateLimiter() *authRateLimiter {
+	return &authRateLimiter{attempts: make(map[string][]time.Time)}
+}
+
+func (rl *authRateLimiter) Middleware(limit int, window time.Duration) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ip := r.RemoteAddr
+			if host, _, err := net.SplitHostPort(ip); err == nil {
+				ip = host
+			}
+			now := time.Now()
+			cutoff := now.Add(-window)
+
+			rl.mu.Lock()
+			recent := rl.attempts[ip][:0]
+			for _, t := range rl.attempts[ip] {
+				if t.After(cutoff) {
+					recent = append(recent, t)
+				}
+			}
+			if len(recent) >= limit {
+				rl.attempts[ip] = recent
+				rl.mu.Unlock()
+				jsonError(w, http.StatusTooManyRequests, "too many attempts, try again later")
+				return
+			}
+			rl.attempts[ip] = append(recent, now)
+			rl.mu.Unlock()
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
 
 type Server struct {
 	store       *store.Store
@@ -59,8 +105,12 @@ func (s *Server) Router() http.Handler {
 	}
 
 	// Public routes
-	r.Post("/api/register", s.register)
-	r.Post("/api/login", s.login)
+	authLimiter := newAuthRateLimiter()
+	r.Group(func(r chi.Router) {
+		r.Use(authLimiter.Middleware(20, time.Minute))
+		r.Post("/api/register", s.register)
+		r.Post("/api/login", s.login)
+	})
 	r.Get("/api/ws", s.handleWebSocket)
 
 	// API routes
@@ -447,6 +497,14 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Username == "" || req.Password == "" {
 		jsonError(w, http.StatusBadRequest, "username and password required")
+		return
+	}
+	if !usernamePattern.MatchString(req.Username) {
+		jsonError(w, http.StatusBadRequest, "username must be 3-64 alphanumeric, '_' or '-' characters")
+		return
+	}
+	if len(req.Password) < 4 {
+		jsonError(w, http.StatusBadRequest, "password must be at least 4 characters")
 		return
 	}
 
