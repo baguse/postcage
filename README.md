@@ -75,6 +75,9 @@ go test ./...
 | `POSTGRES_USER` | `email_sandbox` | PostgreSQL user (Docker Compose) |
 | `POSTGRES_PASSWORD` | — | PostgreSQL password (Docker Compose) |
 | `POSTGRES_DB` | `email_sandbox` | PostgreSQL database name (Docker Compose) |
+| `TLS_CERT_FILE` | — | Path to TLS certificate PEM for SMTP/IMAP `STARTTLS` |
+| `TLS_KEY_FILE` | — | Path to TLS private key PEM for SMTP/IMAP `STARTTLS` |
+| `HTTP_TLS` | `false` | Serve HTTPS on `HTTP_ADDR` when TLS cert/key are set |
 
 ---
 

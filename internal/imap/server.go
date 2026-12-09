@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"log"
@@ -37,7 +38,11 @@ type Store interface {
 
 var _ Store = (*store.Store)(nil)
 
-func NewServer(s Store) *imapserver.Server {
+func NewServer(s Store, tlsConfigs ...*tls.Config) *imapserver.Server {
+	var tlsCfg *tls.Config
+	if len(tlsConfigs) > 0 {
+		tlsCfg = tlsConfigs[0]
+	}
 	return imapserver.New(&imapserver.Options{
 		NewSession: func(conn *imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
 			return &Session{
@@ -49,6 +54,7 @@ func NewServer(s Store) *imapserver.Server {
 			imap.CapIMAP4rev1: {},
 			imap.CapIdle:      {},
 		},
+		TLSConfig:    tlsCfg,
 		InsecureAuth: true,
 	})
 }

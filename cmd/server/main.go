@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log"
 	"net"
@@ -79,11 +80,28 @@ func main() {
 	broadcaster := logstream.NewBroadcaster()
 	dispatcher := webhook.NewDispatcher(s)
 
+	// Optional TLS configuration for STARTTLS (SMTP/IMAP) and HTTPS
+	var tlsConfig *tls.Config
+	certFile := os.Getenv("TLS_CERT_FILE")
+	keyFile := os.Getenv("TLS_KEY_FILE")
+	if certFile != "" && keyFile != "" {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			log.Fatalf("Failed to load TLS certificate: %v", err)
+		}
+		tlsConfig = &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+		}
+		log.Println("TLS enabled for SMTP/IMAP STARTTLS")
+	}
+
 	// Start SMTP server
 	backend := smtplib.NewBackend(s, broadcaster, dispatcher)
 	smtpServer := smtp.NewServer(backend)
 	smtpServer.Addr = smtpAddr
 	smtpServer.Domain = "localhost"
+	smtpServer.TLSConfig = tlsConfig
 	smtpServer.ReadTimeout = 30 * time.Second
 	smtpServer.WriteTimeout = 30 * time.Second
 	smtpServer.MaxMessageBytes = 1024 * 1024
@@ -102,7 +120,7 @@ func main() {
 	}()
 
 	// Start IMAP server
-	imapServer := imaplib.NewServer(s)
+	imapServer := imaplib.NewServer(s, tlsConfig)
 	imapLn, err := net.Listen("tcp", imapAddr)
 	if err != nil {
 		log.Fatalf("Failed to listen on %s: %v", imapAddr, err)
@@ -130,6 +148,13 @@ func main() {
 	}
 
 	go func() {
+		if os.Getenv("HTTP_TLS") == "true" && certFile != "" && keyFile != "" {
+			log.Printf("HTTPS server listening on %s", httpAddr)
+			if err := httpServer.ListenAndServeTLS(certFile, keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Fatalf("HTTPS server error: %v", err)
+			}
+			return
+		}
 		log.Printf("HTTP server listening on %s", httpAddr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("HTTP server error: %v", err)
