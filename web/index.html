@@ -350,6 +350,9 @@
         // WebSocket Logs
         let ws = null;
         function connectLogs() {
+            if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+                return;
+            }
             const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${protocol}//${location.host}/api/ws`);
 
@@ -361,6 +364,12 @@
             ws.onmessage = (event) => {
                 const entry = JSON.parse(event.data);
                 addLogEntry(entry);
+                if (entry.type === 'email' && API_KEY) {
+                    loadMailboxes().catch(console.error);
+                    if (currentMailbox && !document.getElementById('search-input')?.value.trim()) {
+                        loadEmails().catch(console.error);
+                    }
+                }
             };
 
             ws.onclose = () => {
