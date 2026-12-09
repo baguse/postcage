@@ -4,15 +4,16 @@ A self-hosted local email testing sandbox with **SMTP**, **IMAP**, a modern **We
 
 ## Features
 
-- **SMTP Sink (`:1025`):** Accepts emails with `PLAIN` authentication (supports both `username` and `username@domain`), parses HTML, plain text, RFC 2047 encoded headers, and attachments.
-- **IMAP4rev1 + IDLE Server (`:1143`):** Connect desktop email clients like **Mailspring** or **Thunderbird** to browse mailboxes, read messages, search, copy, delete/expunge, and persist `\Seen` / `\Deleted` flags.
+- **SMTP Sink (`:1025`):** Accepts emails with `PLAIN` authentication (supports both `username` and `username@domain`), routes all `RCPT TO` recipients, and parses HTML, plain text, RFC 2047 encoded headers, and attachments. Optional `STARTTLS` supported.
+- **IMAP4rev1 + IDLE Server (`:1143`):** Connect desktop email clients like **Mailspring** or **Thunderbird** to browse mailboxes, read messages, search, copy, delete/expunge, and persist `\Seen` / `\Deleted` flags. Optional `STARTTLS` supported.
 - **Modern Web UI (`:8080`):**
   - 3-pane master-detail workspace with Light/Dark theme toggle.
-  - **HTML / Plain Text / Raw** inspector with **Desktop / Mobile (375px)** responsive preview.
-  - Real-time inbox auto-refresh, toast alerts, unread tab badge, and browser desktop notifications via WebSocket (`/api/ws`).
-  - Collapsible live SMTP logs drawer.
-  - Full-text search (`/` shortcut), bulk delete, mailbox purge, email forwarding, and attachment downloads.
-- **Webhooks:** Trigger HTTP `POST` callbacks (`email.received`) with optional HMAC-SHA256 signing (`X-Webhook-Signature: sha256=...`) and inspect delivery logs.
+  - **HTML / Plain Text / Raw / Inspect** tabs (HTML & deliverability checks + link protocol audit) and **Desktop / Mobile (375px)** responsive preview.
+  - Read/unread indicators and **Mark Read/Unread** toggle synced with IMAP `\Seen` flags.
+  - Real-time inbox auto-refresh, toast alerts, unread tab badge, and browser desktop notifications via authenticated, user-scoped WebSocket (`/api/ws`).
+  - Collapsible live SMTP logs drawer and one-click **✉️ Test Email** sender.
+  - Full-text search (`/` shortcut), **Load More** pagination, batch delete, mailbox purge, email forwarding (with attachments), and attachment downloads.
+- **Webhooks:** Trigger HTTP `POST` callbacks (`email.received`) via a bounded worker pool with retry backoff, optional HMAC-SHA256 signing (`X-Webhook-Signature: sha256=...`), SSRF protection, a **Test** button, and delivery logs.
 - **Auto-Cleanup (TTL):** Per-user configurable retention (`1h` to `7d`, or `Never`) purged every 5 minutes.
 
 ---
@@ -78,6 +79,7 @@ go test ./...
 | `TLS_CERT_FILE` | — | Path to TLS certificate PEM for SMTP/IMAP `STARTTLS` |
 | `TLS_KEY_FILE` | — | Path to TLS private key PEM for SMTP/IMAP `STARTTLS` |
 | `HTTP_TLS` | `false` | Serve HTTPS on `HTTP_ADDR` when TLS cert/key are set |
+| `ALLOW_PRIVATE_WEBHOOKS` | `false` | Allow webhook targets on `localhost` / private IPs (for local testing) |
 
 ---
 
@@ -126,9 +128,9 @@ curl -u baguse:1234 "imap://localhost:1143/INBOX;MAILINDEX=1"
 All `/api/*` endpoints (except `/api/register`, `/api/login`, and `/api/ws`) require the `X-API-Key` header returned by `/api/register` or `/api/login`.
 
 ### Public
-- `POST /api/register` — Register a user (`{"username", "password"}`)
-- `POST /api/login` — Authenticate and retrieve `api_key`
-- `GET /api/ws` — WebSocket stream for live `auth` and `email` events
+- `POST /api/register` — Register a user (`{"username", "password"}`, rate-limited)
+- `POST /api/login` — Authenticate and retrieve `api_key` (rate-limited)
+- `GET /api/ws?api_key=<key>` — Authenticated, user-scoped WebSocket stream for live `auth` and `email` events
 - `GET /health` — Health check (`{"status": "ok"}`)
 
 ### Account & Mailboxes
@@ -140,17 +142,21 @@ All `/api/*` endpoints (except `/api/register`, `/api/login`, and `/api/ws`) req
 - `DELETE /api/mailboxes/{id}/emails` — Purge all emails in a mailbox
 
 ### Emails & Search
-- `GET /api/mailboxes/{id}/emails` — List emails in a mailbox
+- `GET /api/mailboxes/{id}/emails?limit=50&offset=0` — List emails in a mailbox (paginated, max 200)
 - `GET /api/emails/{id}` — Get email details and attachments metadata
 - `GET /api/emails/{id}/raw` — Get raw RFC822 message source
+- `PUT /api/emails/{id}/read` — Mark email read or unread (`{"read": true}`)
 - `DELETE /api/emails/{id}` — Delete an email
-- `POST /api/emails/{id}/forward` — Copy/forward email (`{"to": ["other@localhost"]}`)
+- `POST /api/emails/batch-delete` — Delete multiple emails (`{"ids": [...]}`)
+- `POST /api/emails/{id}/forward` — Copy/forward email with attachments (`{"to": ["other@localhost"]}`)
+- `POST /api/test-email` — Send a sample test email into the current/inbox mailbox
 - `GET /api/attachments/{id}` — Download attachment binary
 - `GET /api/search?q=<query>` — Search emails by subject, sender, or body
 
 ### Webhooks
-- `GET /api/webhooks` — List webhooks
+- `GET /api/webhooks` — List webhooks (secrets redacted; `has_secret` indicates signing)
 - `POST /api/webhooks` — Create webhook (`{"url", "secret", "events"}`)
 - `PUT /api/webhooks/{id}/toggle` — Enable/pause webhook
+- `POST /api/webhooks/{id}/test` — Send a test `webhook.test` payload
 - `DELETE /api/webhooks/{id}` — Delete webhook
 - `GET /api/webhooks/{id}/logs` — View recent delivery logs
