@@ -1,143 +1,74 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Email Sandbox</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #1a1a2e; color: #eee; }
-        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
-        header { background: #16213e; padding: 20px; border-radius: 8px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
-        h1 { color: #e94560; }
-        .api-key { background: #0f3460; padding: 10px; border-radius: 4px; font-family: monospace; margin-top: 10px; }
-        .layout { display: grid; grid-template-columns: 300px 1fr; gap: 20px; }
-        .panel { background: #16213e; border-radius: 8px; padding: 20px; }
-        .mailboxes h2 { margin-bottom: 15px; color: #e94560; }
-        .mailbox-item { padding: 10px; cursor: pointer; border-radius: 4px; margin-bottom: 5px; background: #0f3460; display: flex; justify-content: space-between; align-items: center; }
-        .mailbox-item:hover, .mailbox-item.active { background: #e94560; }
-        .mailbox-item .del-btn { background: none; border: none; color: #888; cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 3px; }
-        .mailbox-item .del-btn:hover { color: #f87171; background: rgba(248,113,113,0.2); }
-        .mailbox-item:hover .del-btn { color: #ccc; }
-        .emails h2 { margin-bottom: 15px; color: #e94560; }
-        .email-item { padding: 12px; cursor: pointer; border-radius: 4px; margin-bottom: 8px; background: #0f3460; display: flex; align-items: flex-start; gap: 10px; }
-        .email-item:hover { background: #1a1a4e; }
-        .email-item input[type="checkbox"] { margin-top: 3px; cursor: pointer; accent-color: #e94560; }
-        .email-item .email-info { flex: 1; min-width: 0; }
-        .email-item .from { color: #aaa; font-size: 12px; }
-        .email-item .subject { font-weight: bold; margin-top: 5px; }
-        .email-item .time { color: #666; font-size: 11px; margin-top: 5px; }
-        .email-view { padding: 20px; }
-        .email-view .header { margin-bottom: 20px; }
-        .email-view .header h3 { color: #e94560; }
-        .email-view .header p { color: #aaa; margin-top: 5px; }
-        .email-view iframe { width: 100%; height: 500px; border: 1px solid #333; border-radius: 4px; background: white; }
-        .email-view .text { padding: 20px; background: #fff; color: #000; border-radius: 4px; white-space: pre-wrap; }
-        .btn { background: #e94560; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; }
-        .btn:hover { background: #c73a52; }
-        .btn-sm { padding: 4px 8px; font-size: 12px; }
-        .btn-ghost { background: transparent; border: 1px solid #e94560; }
-        .empty { color: #666; text-align: center; padding: 40px; }
-        .search-bar { margin-bottom: 15px; }
-        .search-bar input { width: 100%; padding: 10px; border: 1px solid #333; border-radius: 4px; background: #0f3460; color: #eee; font-size: 14px; }
-        .search-bar input:focus { outline: none; border-color: #e94560; }
-        .search-bar input::placeholder { color: #666; }
-        .search-results { color: #aaa; font-size: 12px; margin-bottom: 10px; }
-        .attachments { margin: 15px 0; padding: 15px; background: #0f3460; border-radius: 4px; }
-        .attachment-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
-        .att-name { font-weight: bold; }
-        .att-size { color: #aaa; font-size: 12px; }
-        .logs-panel { grid-column: 1 / -1; background: #16213e; border-radius: 8px; padding: 15px; max-height: 300px; overflow-y: auto; }
-        .logs-panel h3 { color: #e94560; margin-bottom: 10px; font-size: 14px; }
-        .log-entry { font-family: monospace; font-size: 12px; padding: 6px 10px; border-bottom: 1px solid #0f3460; }
-        .log-entry .log-time { color: #666; margin-right: 8px; }
-        .log-entry .log-type { color: #e94560; font-weight: bold; margin-right: 8px; }
-        .log-entry .log-msg { color: #eee; }
-        .log-entry .log-details { color: #aaa; white-space: pre-wrap; margin-top: 4px; padding-left: 20px; }
-        .log-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-        .log-dot.email { background: #4ade80; }
-        .log-dot.auth { background: #60a5fa; }
-        .log-dot.error { background: #f87171; }
-
-        /* Auth styles */
-        .auth-container { max-width: 400px; margin: 100px auto; }
-        .auth-box { background: #16213e; border-radius: 8px; padding: 30px; }
-        .auth-box h2 { color: #e94560; margin-bottom: 20px; text-align: center; }
-        .form-group { margin-bottom: 15px; }
-        .form-group label { display: block; margin-bottom: 5px; color: #aaa; }
-        .form-group input { width: 100%; padding: 10px; border: 1px solid #333; border-radius: 4px; background: #0f3460; color: #eee; font-size: 14px; }
-        .form-group input:focus { outline: none; border-color: #e94560; }
-        .auth-box .btn { width: 100%; padding: 12px; font-size: 16px; }
-        .auth-links { text-align: center; margin-top: 15px; }
-        .auth-links a { color: #e94560; cursor: pointer; text-decoration: none; }
-        .auth-links a:hover { text-decoration: underline; }
-        .error-msg { color: #e94560; text-align: center; margin-bottom: 15px; display: none; }
-        .user-info { display: flex; align-items: center; gap: 15px; }
-        .ttl-setting { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #aaa; }
-        .ttl-setting select { padding: 4px 8px; border: 1px solid #333; border-radius: 4px; background: #0f3460; color: #eee; font-size: 12px; }
-        .user-info span { color: #aaa; }
-    </style>
+    <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
     <!-- Auth Screen -->
-    <div id="auth-screen" class="container">
-        <div class="auth-container">
-            <div class="auth-box">
-                <h2>Email Sandbox</h2>
-
-                <div id="auth-error" class="error-msg"></div>
-
-                <!-- Login Form -->
-                <div id="login-form">
-                    <div class="form-group">
-                        <label>Username</label>
-                        <input type="text" id="login-username" placeholder="Enter username">
-                    </div>
-                    <div class="form-group">
-                        <label>Password</label>
-                        <input type="password" id="login-password" placeholder="Enter password">
-                    </div>
-                    <button class="btn" onclick="login()">Login</button>
-                    <div class="auth-links">
-                        Don't have an account? <a onclick="showRegister()">Register</a>
-                    </div>
-                </div>
-
-                <!-- Register Form -->
-                <div id="register-form" style="display: none;">
-                    <div class="form-group">
-                        <label>Username</label>
-                        <input type="text" id="reg-username" placeholder="Choose a username">
-                    </div>
-                    <div class="form-group">
-                        <label>Password</label>
-                        <input type="password" id="reg-password" placeholder="Choose a password">
-                    </div>
-                    <div class="form-group">
-                        <label>Confirm Password</label>
-                        <input type="password" id="reg-password2" placeholder="Confirm password">
-                    </div>
-                    <button class="btn" onclick="register()">Register</button>
-                    <div class="auth-links">
-                        Already have an account? <a onclick="showLogin()">Login</a>
-                    </div>
-                </div>
+    <main id="auth-screen" class="auth-screen">
+        <section class="auth-card">
+            <div class="auth-brand">
+                <span>📧</span>
+                <h1>Email Sandbox</h1>
             </div>
-        </div>
-    </div>
 
-    <!-- Main App Screen -->
-    <div id="app-screen" class="container" style="display: none;">
-        <header>
-            <div>
-                <h1>📧 Email Sandbox</h1>
-                <div class="api-key">
-                    <strong>SMTP:</strong> localhost:1025 | 
-                    <strong>API:</strong> localhost:8080
-                </div>
+            <div class="auth-tabs" role="tablist">
+                <button type="button" id="tab-login" class="auth-tab active" onclick="showLogin()">Login</button>
+                <button type="button" id="tab-register" class="auth-tab" onclick="showRegister()">Register</button>
             </div>
-            <div class="user-info">
-                <div class="ttl-setting">
+
+            <div id="auth-error" class="auth-error hidden" role="alert"></div>
+
+            <form id="login-form" onsubmit="event.preventDefault(); login();">
+                <div class="form-group">
+                    <label for="login-username">Username</label>
+                    <input class="input" type="text" id="login-username" autocomplete="username" placeholder="Enter username" required>
+                </div>
+                <div class="form-group">
+                    <label for="login-password">Password</label>
+                    <input class="input" type="password" id="login-password" autocomplete="current-password" placeholder="Enter password" required>
+                </div>
+                <button type="submit" class="btn auth-submit">Sign In</button>
+            </form>
+
+            <form id="register-form" class="hidden" onsubmit="event.preventDefault(); register();">
+                <div class="form-group">
+                    <label for="reg-username">Username</label>
+                    <input class="input" type="text" id="reg-username" autocomplete="username" placeholder="Choose a username" required>
+                </div>
+                <div class="form-group">
+                    <label for="reg-password">Password</label>
+                    <input class="input" type="password" id="reg-password" autocomplete="new-password" placeholder="Choose a password" required>
+                </div>
+                <div class="form-group">
+                    <label for="reg-password2">Confirm Password</label>
+                    <input class="input" type="password" id="reg-password2" autocomplete="new-password" placeholder="Confirm password" required>
+                </div>
+                <button type="submit" class="btn auth-submit">Create Account</button>
+            </form>
+        </section>
+    </main>
+
+    <!-- Main App Shell -->
+    <div id="app-screen" class="app-shell hidden">
+        <header class="topbar">
+            <div class="topbar-left">
+                <div class="brand">
+                    <span>📧</span>
+                    <span>Email Sandbox</span>
+                </div>
+                <button type="button" class="conn-pill" id="smtp-copy-btn" onclick="copySMTPAddress()" title="Click to copy your sandbox email address">
+                    <span>SMTP: localhost:1025</span>
+                    <span>•</span>
+                    <span id="sandbox-addr">user@localhost</span>
+                </button>
+            </div>
+
+            <div class="topbar-right">
+                <label class="ttl-control">
                     <span>Auto-delete:</span>
                     <select id="ttl-select" onchange="updateTTL()">
                         <option value="0">Never</option>
@@ -148,569 +79,239 @@
                         <option value="72">3 days</option>
                         <option value="168">7 days</option>
                     </select>
-                </div>
-                <span id="current-username"></span>
-                <button class="btn btn-sm btn-ghost" onclick="logout()">Logout</button>
+                </label>
+                <button type="button" class="btn-icon" id="theme-toggle" onclick="toggleTheme()" title="Toggle light/dark theme">🌙</button>
+                <span class="user-badge" id="current-username"></span>
+                <button type="button" class="btn btn-sm btn-ghost" onclick="logout()">Logout</button>
             </div>
         </header>
 
-        <div class="layout">
-            <div class="panel mailboxes">
-                <h2>Mailboxes</h2>
-                <div id="mailboxes-list"></div>
-                <button class="btn" onclick="createMailbox()" style="width: 100%; margin-top: 10px;">+ New Mailbox</button>
-            </div>
+        <div class="workspace">
+            <!-- Left Sidebar -->
+            <aside class="sidebar">
+                <nav class="nav-section" aria-label="Primary">
+                    <button type="button" id="nav-inbox" class="nav-btn active" onclick="switchView('inbox')">📥 Inbox</button>
+                    <button type="button" id="nav-webhooks" class="nav-btn" onclick="switchView('webhooks')">🪝 Webhooks</button>
+                </nav>
 
-            <div class="panel">
-                <div class="emails" id="emails-panel">
-                    <h2>Emails <button class="btn btn-sm" onclick="loadEmails()" title="Refresh">↻</button></h2>
-                    <div class="search-bar">
-                        <input type="text" id="search-input" placeholder="Search emails..." onkeyup="handleSearch(event)">
+                <div class="sidebar-header">
+                    <span class="sidebar-title">Mailboxes</span>
+                    <button type="button" class="btn btn-sm btn-ghost" onclick="openCreateMailboxDialog()">+ New</button>
+                </div>
+                <div id="mailboxes-list" class="mailboxes-list"></div>
+            </aside>
+
+            <!-- Inbox 2-Pane View -->
+            <section id="inbox-view" class="inbox-view">
+                <!-- Middle Email List -->
+                <div class="email-list-pane">
+                    <div class="list-header">
+                        <div class="search-row">
+                            <div class="search-wrap">
+                                <input class="input" type="search" id="search-input" placeholder="Search emails..." oninput="handleSearch(event)">
+                                <kbd class="search-kbd">/</kbd>
+                            </div>
+                            <button type="button" class="btn-icon" onclick="loadEmails()" title="Refresh emails">↻</button>
+                        </div>
+
+                        <div id="search-results" class="search-meta hidden"></div>
+
+                        <div id="email-toolbar" class="list-toolbar hidden">
+                            <label class="select-all-label">
+                                <input type="checkbox" id="select-all" onchange="toggleSelectAll()">
+                                <span>Select all</span>
+                            </label>
+                            <div style="display:flex; gap:6px;">
+                                <button type="button" class="btn btn-sm btn-danger hidden" id="delete-selected-btn" onclick="deleteSelected()">
+                                    Delete (<span id="selected-count">0</span>)
+                                </button>
+                                <button type="button" class="btn btn-sm btn-ghost" id="purge-btn" onclick="deleteAllEmails()">Purge</button>
+                            </div>
+                        </div>
                     </div>
-                    <div id="search-results" class="search-results" style="display:none;"></div>
-                    <div id="email-toolbar" style="display: none; margin-bottom: 10px; align-items: center; gap: 10px;">
-                        <input type="checkbox" id="select-all" onchange="toggleSelectAll()" style="accent-color: #e94560;">
-                        <label for="select-all" style="font-size: 12px; cursor: pointer;">Select all</label>
-                        <button class="btn btn-sm btn-ghost" onclick="deleteSelected()" id="delete-selected-btn" style="display:none;">🗑 Delete Selected (<span id="selected-count">0</span>)</button>
-                    </div>
-                    <div id="emails-list">
-                        <div class="empty">Select a mailbox to view emails</div>
+
+                    <div id="emails-list" class="emails-scroll">
+                        <div class="empty-state">
+                            <div>
+                                <h3>No mailbox selected</h3>
+                                <p>Choose a mailbox on the left to view emails.</p>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <div class="email-view" id="email-view" style="display: none;">
-                    <div class="header">
-                        <button class="btn btn-sm" onclick="showEmails()">← Back</button>
-                        <button class="btn btn-sm" onclick="showRaw()">Raw</button>
-                        <button class="btn btn-sm" onclick="showForwardModal()">Forward</button>
-                        <button class="btn btn-sm" onclick="deleteCurrentEmail()" style="float: right;">Delete</button>
+                <!-- Right Email Inspector -->
+                <div class="inspector-pane">
+                    <div id="inspector-empty" class="empty-state">
+                        <div>
+                            <h3>Select an email</h3>
+                            <p>Pick a message from the list to inspect its HTML, plain text, or raw source.</p>
+                        </div>
                     </div>
-                    <div class="header" id="email-headers-section" style="display:none;">
-                        <h3 id="email-raw-title" style="color:#e94560; margin-bottom:10px;">Email Headers</h3>
-                        <pre id="email-raw-headers" style="background:#0f3460; padding:15px; border-radius:4px; font-size:12px; overflow-x:auto; white-space:pre-wrap; word-break:break-all;"></pre>
-                        <button class="btn btn-sm" onclick="hideHeaders()" style="margin-top:10px;">Close Headers</button>
+
+                    <div id="email-view" class="hidden" style="display:flex; flex-direction:column; height:100%; overflow:hidden;">
+                        <div class="inspector-toolbar">
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <button type="button" class="btn btn-sm btn-ghost mobile-back" onclick="closeEmailInspector()">← Back</button>
+                                <div class="segmented" role="tablist">
+                                    <button type="button" class="seg-btn active" id="mode-html" onclick="setPreviewMode('html')">HTML</button>
+                                    <button type="button" class="seg-btn" id="mode-text" onclick="setPreviewMode('text')">Text</button>
+                                    <button type="button" class="seg-btn" id="mode-raw" onclick="setPreviewMode('raw')">Raw</button>
+                                </div>
+                                <div class="segmented" id="viewport-toggle">
+                                    <button type="button" class="seg-btn active" id="vp-desktop" onclick="setViewport('desktop')" title="Desktop width">Desktop</button>
+                                    <button type="button" class="seg-btn" id="vp-mobile" onclick="setViewport('mobile')" title="Mobile width (375px)">Mobile</button>
+                                </div>
+                            </div>
+
+                            <div class="inspector-actions">
+                                <button type="button" class="btn btn-sm btn-ghost" onclick="showForwardModal()">Forward</button>
+                                <button type="button" class="btn btn-sm btn-danger" onclick="deleteCurrentEmail()">Delete</button>
+                            </div>
+                        </div>
+
+                        <div class="inspector-content">
+                            <div class="email-meta-card">
+                                <h2 id="email-subject"></h2>
+                                <div class="meta-grid">
+                                    <span class="meta-label">From</span>
+                                    <span class="meta-val" id="email-from"></span>
+                                    <span class="meta-label">To</span>
+                                    <span class="meta-val" id="email-to"></span>
+                                    <span class="meta-label cc-row">CC</span>
+                                    <span class="meta-val cc-row" id="email-cc"></span>
+                                    <span class="meta-label">Date</span>
+                                    <span class="meta-val" id="email-date"></span>
+                                </div>
+                                <div id="email-attachments" class="attachments-bar hidden"></div>
+                            </div>
+
+                            <div id="email-body" class="preview-stage"></div>
+                        </div>
                     </div>
-                    <div class="header">
-                        <h3 id="email-subject"></h3>
-                        <p><strong>From:</strong> <span id="email-from"></span></p>
-                        <p><strong>To:</strong> <span id="email-to"></span></p>
-                        <p id="cc-line"><strong>CC:</strong> <span id="email-cc"></span></p>
-                        <p><strong>Date:</strong> <span id="email-date"></span></p>
-                    </div>
-                    <div id="email-attachments" class="attachments" style="display: none;">
-                        <strong>Attachments:</strong>
-                        <div id="attachments-list"></div>
-                    </div>
-                    <div id="email-body"></div>
                 </div>
-            </div>
+            </section>
+
+            <!-- Webhooks View -->
+            <section id="webhooks-view" class="webhooks-view hidden">
+                <div class="view-header">
+                    <div>
+                        <h2>Webhooks</h2>
+                        <p style="font-size:13px; color:var(--text-secondary);">Receive HTTP POST notifications when emails arrive in your sandbox.</p>
+                    </div>
+                    <button type="button" class="btn" onclick="openCreateWebhookModal()">+ Add Webhook</button>
+                </div>
+                <div id="webhooks-list" class="webhooks-grid"></div>
+            </section>
         </div>
+
+        <!-- Collapsible Live Logs Drawer -->
+        <footer class="logs-drawer">
+            <div class="logs-bar" onclick="toggleLogsDrawer()">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span class="status-dot" id="log-dot"></span>
+                    <span>Live SMTP Logs</span>
+                    <span id="log-status" style="color:var(--text-muted); font-weight:400;">connecting...</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <button type="button" class="btn btn-sm btn-ghost" onclick="event.stopPropagation(); clearLogs()">Clear</button>
+                    <span id="logs-chevron">▲</span>
+                </div>
+            </div>
+            <div id="logs-list" class="logs-body hidden"></div>
+        </footer>
     </div>
 
-    <!-- Logs Panel -->
-    <div id="logs-panel" class="logs-panel" style="display:none;">
-        <h3>📡 Live SMTP Logs <span id="log-status" style="font-weight:normal; color:#666; font-size:11px;"></span></h3>
-        <div id="logs-list"></div>
-    </div>
+    <!-- Native Dialogs -->
+    <dialog id="mailbox-modal" class="modal">
+        <form method="dialog" onsubmit="event.preventDefault(); submitCreateMailbox();">
+            <div class="modal-header">
+                <h3>New Mailbox</h3>
+                <button type="button" class="btn-icon" onclick="closeDialog('mailbox-modal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="new-mailbox-name">Mailbox Name</label>
+                    <input class="input" type="text" id="new-mailbox-name" placeholder="e.g. qa, staging, notifications" required>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" onclick="closeDialog('mailbox-modal')">Cancel</button>
+                <button type="submit" class="btn">Create</button>
+            </div>
+        </form>
+    </dialog>
 
-    <!-- Forward Modal -->
-    <div id="forward-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:1000;">
-        <div style="max-width:400px; margin:100px auto; background:#16213e; border-radius:8px; padding:20px;">
-            <h3 style="color:#e94560; margin-bottom:15px;">Forward Email</h3>
-            <div class="form-group">
-                <label>To (comma separated for multiple)</label>
-                <input type="text" id="forward-to" placeholder="recipient@localhost">
+    <dialog id="forward-modal" class="modal">
+        <form method="dialog" onsubmit="event.preventDefault(); forwardEmail();">
+            <div class="modal-header">
+                <h3>Forward Email</h3>
+                <button type="button" class="btn-icon" onclick="closeDialog('forward-modal')">✕</button>
             </div>
-            <div style="display:flex; gap:10px; margin-top:15px;">
-                <button class="btn" onclick="forwardEmail()" style="flex:1;">Forward</button>
-                <button class="btn btn-ghost" onclick="closeForwardModal()" style="flex:1;">Cancel</button>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="forward-to">To (comma separated for multiple)</label>
+                    <input class="input" type="text" id="forward-to" placeholder="recipient@localhost" required>
+                </div>
             </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" onclick="closeDialog('forward-modal')">Cancel</button>
+                <button type="submit" class="btn">Forward</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="webhook-modal" class="modal">
+        <form method="dialog" onsubmit="event.preventDefault(); submitCreateWebhook();">
+            <div class="modal-header">
+                <h3>Add Webhook</h3>
+                <button type="button" class="btn-icon" onclick="closeDialog('webhook-modal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="wh-url">Payload URL</label>
+                    <input class="input" type="url" id="wh-url" placeholder="https://example.com/webhook" required>
+                </div>
+                <div class="form-group">
+                    <label for="wh-secret">Secret (optional, for HMAC-SHA256)</label>
+                    <input class="input" type="text" id="wh-secret" placeholder="Leave blank if not needed">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" onclick="closeDialog('webhook-modal')">Cancel</button>
+                <button type="submit" class="btn">Create Webhook</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="webhook-logs-modal" class="modal modal-wide">
+        <div class="modal-header">
+            <h3>Webhook Delivery Logs</h3>
+            <button type="button" class="btn-icon" onclick="closeDialog('webhook-logs-modal')">✕</button>
         </div>
-    </div>
+        <div id="webhook-logs-body" class="modal-body"></div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-ghost" onclick="closeDialog('webhook-logs-modal')">Close</button>
+        </div>
+    </dialog>
 
-    <script>
-        let currentMailbox = null;
-        let currentEmail = null;
-        let API_KEY = localStorage.getItem('api_key') || '';
+    <dialog id="confirm-modal" class="modal">
+        <div class="modal-header">
+            <h3 id="confirm-title">Confirm</h3>
+            <button type="button" class="btn-icon" onclick="closeDialog('confirm-modal')">✕</button>
+        </div>
+        <div class="modal-body">
+            <p id="confirm-message" style="color:var(--text-secondary);"></p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-ghost" id="confirm-cancel">Cancel</button>
+            <button type="button" class="btn btn-danger" id="confirm-ok">Confirm</button>
+        </div>
+    </dialog>
 
-        // Auth functions
-        function showLogin() {
-            document.getElementById('login-form').style.display = 'block';
-            document.getElementById('register-form').style.display = 'none';
-            document.getElementById('auth-error').style.display = 'none';
-        }
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-        function showRegister() {
-            document.getElementById('login-form').style.display = 'none';
-            document.getElementById('register-form').style.display = 'block';
-            document.getElementById('auth-error').style.display = 'none';
-        }
-
-        function showAuthError(msg) {
-            const el = document.getElementById('auth-error');
-            el.textContent = msg;
-            el.style.display = 'block';
-        }
-
-        async function login() {
-            const username = document.getElementById('login-username').value;
-            const password = document.getElementById('login-password').value;
-            if (!username || !password) {
-                showAuthError('Please fill in all fields');
-                return;
-            }
-            try {
-                const resp = await fetch('/api/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username, password })
-                });
-                const data = await resp.json();
-                if (!resp.ok) {
-                    showAuthError(data.error || 'Login failed');
-                    return;
-                }
-                API_KEY = data.api_key;
-                localStorage.setItem('api_key', API_KEY);
-                localStorage.setItem('username', data.username);
-                showApp();
-            } catch (e) {
-                showAuthError('Connection error');
-            }
-        }
-
-        async function register() {
-            const username = document.getElementById('reg-username').value;
-            const password = document.getElementById('reg-password').value;
-            const password2 = document.getElementById('reg-password2').value;
-            if (!username || !password) {
-                showAuthError('Please fill in all fields');
-                return;
-            }
-            if (password !== password2) {
-                showAuthError('Passwords do not match');
-                return;
-            }
-            try {
-                const resp = await fetch('/api/register', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username, password })
-                });
-                const data = await resp.json();
-                if (!resp.ok) {
-                    showAuthError(data.error || 'Registration failed');
-                    return;
-                }
-                API_KEY = data.api_key;
-                localStorage.setItem('api_key', API_KEY);
-                localStorage.setItem('username', data.username);
-                showApp();
-            } catch (e) {
-                showAuthError('Connection error');
-            }
-        }
-
-        function logout() {
-            localStorage.removeItem('api_key');
-            localStorage.removeItem('username');
-            API_KEY = '';
-            document.getElementById('app-screen').style.display = 'none';
-            document.getElementById('auth-screen').style.display = 'block';
-            showLogin();
-        }
-
-        function showApp() {
-            document.getElementById('auth-screen').style.display = 'none';
-            document.getElementById('app-screen').style.display = 'block';
-            document.getElementById('logs-panel').style.display = 'block';
-            document.getElementById('current-username').textContent = localStorage.getItem('username') || '';
-            loadMailboxes();
-            loadTTL();
-            connectLogs();
-        }
-
-        async function loadTTL() {
-            try {
-                const me = await api('/me');
-                if (me.ttl !== undefined) {
-                    document.getElementById('ttl-select').value = me.ttl;
-                }
-            } catch (e) {}
-        }
-
-        async function updateTTL() {
-            const hours = parseInt(document.getElementById('ttl-select').value);
-            await api('/ttl', {
-                method: 'PUT',
-                body: JSON.stringify({ ttl_hours: hours })
-            });
-        }
-
-        // WebSocket Logs
-        let ws = null;
-        function connectLogs() {
-            if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
-                return;
-            }
-            const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-            ws = new WebSocket(`${protocol}//${location.host}/api/ws`);
-
-            ws.onopen = () => {
-                document.getElementById('log-status').textContent = '● connected';
-                document.getElementById('log-status').style.color = '#4ade80';
-            };
-
-            ws.onmessage = (event) => {
-                const entry = JSON.parse(event.data);
-                addLogEntry(entry);
-                if (entry.type === 'email' && API_KEY) {
-                    loadMailboxes().catch(console.error);
-                    if (currentMailbox && !document.getElementById('search-input')?.value.trim()) {
-                        loadEmails().catch(console.error);
-                    }
-                }
-            };
-
-            ws.onclose = () => {
-                document.getElementById('log-status').textContent = '● disconnected';
-                document.getElementById('log-status').style.color = '#f87171';
-                setTimeout(connectLogs, 3000);
-            };
-
-            ws.onerror = () => {
-                ws.close();
-            };
-        }
-
-        function addLogEntry(entry) {
-            const list = document.getElementById('logs-list');
-            const empty = list.querySelector('.empty');
-            if (empty) empty.remove();
-
-            const div = document.createElement('div');
-            div.className = 'log-entry';
-            const time = new Date(entry.timestamp).toLocaleTimeString();
-            div.innerHTML = `
-                <span class="log-time">${time}</span>
-                <span class="log-dot ${entry.type}"></span>
-                <span class="log-type">[${entry.type.toUpperCase()}]</span>
-                <span class="log-msg">${entry.message}</span>
-                ${entry.details ? `<div class="log-details">${entry.details}</div>` : ''}
-            `;
-            list.insertBefore(div, list.firstChild);
-
-            // Keep max 100 entries
-            while (list.children.length > 100) {
-                list.removeChild(list.lastChild);
-            }
-        }
-
-        // API helper
-        async function api(path, options = {}) {
-            const resp = await fetch('/api' + path, {
-                ...options,
-                headers: {
-                    'X-API-Key': API_KEY,
-                    'Content-Type': 'application/json',
-                    ...options.headers
-                }
-            });
-            if (!resp.ok) throw new Error(`API error: ${resp.status}`);
-            return resp.json();
-        }
-
-        async function loadMailboxes() {
-            const mailboxes = await api('/mailboxes');
-            const list = document.getElementById('mailboxes-list');
-            list.innerHTML = mailboxes.map(m => `
-                <div class="mailbox-item ${currentMailbox?.id === m.id ? 'active' : ''}" onclick="selectMailbox('${m.id}', '${m.name}')">
-                    <span>${m.name}</span>
-                    <button class="del-btn" onclick="event.stopPropagation(); deleteMailbox('${m.id}', '${m.name}')" title="Delete mailbox">&times;</button>
-                </div>
-            `).join('') || '<div class="empty">No mailboxes yet</div>';
-        }
-
-        async function selectMailbox(id, name) {
-            currentMailbox = { id, name };
-            await loadMailboxes();
-            await loadEmails();
-            document.getElementById('purge-btn').style.display = 'block';
-        }
-
-        async function loadEmails() {
-            if (!currentMailbox) return;
-            const emails = await api(`/mailboxes/${currentMailbox.id}/emails`);
-            const list = document.getElementById('emails-list');
-            document.getElementById('email-toolbar').style.display = emails.length > 0 ? '' : 'none';
-            document.getElementById('select-all').checked = false;
-            updateDeleteBtn();
-            list.innerHTML = emails.map(e => `
-                <div class="email-item" data-id="${e.id}">
-                    <input type="checkbox" class="email-checkbox" value="${e.id}" onchange="updateDeleteBtn()" onclick="event.stopPropagation()">
-                    <div class="email-info" onclick="viewEmail('${e.id}')">
-                        <div class="from">${e.from}</div>
-                        <div class="subject">${e.subject || '(no subject)'}</div>
-                        <div class="time">${new Date(e.received_at).toLocaleString()}</div>
-                    </div>
-                </div>
-            `).join('') || '<div class="empty">No emails in this mailbox</div>';
-        }
-
-        async function viewEmail(id) {
-            currentEmail = await api(`/emails/${id}`);
-            document.getElementById('emails-panel').style.display = 'none';
-            document.getElementById('email-view').style.display = 'block';
-            document.getElementById('email-headers-section').style.display = 'none';
-            document.getElementById('email-subject').textContent = currentEmail.subject || '(no subject)';
-            document.getElementById('email-from').textContent = currentEmail.from;
-            document.getElementById('email-to').textContent = currentEmail.to?.map(a => a.Address || a).join(', ') || 'N/A';
-            document.getElementById('email-date').textContent = new Date(currentEmail.received_at).toLocaleString();
-
-            const ccEl = document.getElementById('email-cc');
-            if (currentEmail.cc && currentEmail.cc.length > 0) {
-                ccEl.textContent = currentEmail.cc.map(a => a.Address || a).join(', ');
-                ccEl.parentElement.style.display = 'block';
-            } else {
-                ccEl.parentElement.style.display = 'none';
-            }
-
-            const attContainer = document.getElementById('email-attachments');
-            const attList = document.getElementById('attachments-list');
-            if (currentEmail.attachments && currentEmail.attachments.length > 0) {
-                attContainer.style.display = 'block';
-                attList.innerHTML = currentEmail.attachments.map(a => `
-                    <div class="attachment-item">
-                        <span class="att-name">${a.filename}</span>
-                        <span class="att-size">(${formatSize(a.size)})</span>
-                        <button class="btn btn-sm" onclick="downloadAttachment('${a.id}', '${a.filename}')">Download</button>
-                    </div>
-                `).join('');
-            } else {
-                attContainer.style.display = 'none';
-            }
-
-            const bodyContainer = document.getElementById('email-body');
-            bodyContainer.innerHTML = '';
-            if (currentEmail.html_body) {
-                const iframe = document.createElement('iframe');
-                iframe.setAttribute('sandbox', 'allow-same-origin allow-scripts');
-                iframe.style.width = '100%';
-                iframe.style.height = '500px';
-                iframe.style.border = '1px solid #333';
-                iframe.style.borderRadius = '4px';
-                iframe.style.background = 'white';
-                bodyContainer.appendChild(iframe);
-
-                const doc = iframe.contentDocument || iframe.contentWindow.document;
-                doc.open();
-                doc.write(`<!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<style>body{margin:0;padding:10px;font-family:Arial,sans-serif;}</style></head><body>
-${currentEmail.html_body}
-</body></html>`);
-                doc.close();
-            } else {
-                const pre = document.createElement('pre');
-                pre.style.padding = '20px';
-                pre.style.background = '#fff';
-                pre.style.color = '#000';
-                pre.style.borderRadius = '4px';
-                pre.style.whiteSpace = 'pre-wrap';
-                pre.style.wordBreak = 'break-word';
-                pre.style.fontFamily = 'monospace';
-                pre.style.fontSize = '13px';
-                pre.textContent = currentEmail.text_body || '(no body)';
-                bodyContainer.appendChild(pre);
-            }
-        }
-
-        function formatSize(bytes) {
-            if (bytes < 1024) return bytes + ' B';
-            if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
-            return (bytes / 1048576).toFixed(1) + ' MB';
-        }
-
-        async function downloadAttachment(id, filename) {
-            const resp = await fetch(`/api/attachments/${id}`, {
-                headers: { 'X-API-Key': API_KEY }
-            });
-            const blob = await resp.blob();
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            a.click();
-            URL.revokeObjectURL(url);
-        }
-
-        function showEmails() {
-            document.getElementById('emails-panel').style.display = 'block';
-            document.getElementById('email-view').style.display = 'none';
-            document.getElementById('email-headers-section').style.display = 'none';
-            currentEmail = null;
-        }
-
-        async function createMailbox() {
-            const name = prompt('Enter mailbox name:');
-            if (!name) return;
-            await api('/mailboxes', {
-                method: 'POST',
-                body: JSON.stringify({ name })
-            });
-            await loadMailboxes();
-        }
-
-        async function deleteMailbox(id, name) {
-            if (!confirm(`Delete mailbox "${name}" and ALL its emails?`)) return;
-            await api(`/mailboxes/${id}`, { method: 'DELETE' });
-            if (currentMailbox?.id === id) {
-                currentMailbox = null;
-                document.getElementById('emails-list').innerHTML = '<div class="empty">Select a mailbox to view emails</div>';
-                document.getElementById('email-toolbar').style.display = 'none';
-            }
-            await loadMailboxes();
-        }
-
-        async function deleteCurrentEmail() {
-            if (!currentEmail) return;
-            if (!confirm('Delete this email?')) return;
-            await api(`/emails/${currentEmail.id}`, { method: 'DELETE' });
-            showEmails();
-            loadEmails();
-        }
-
-        async function deleteAllEmails() {
-            if (!currentMailbox) return;
-            if (!confirm(`Delete ALL emails in "${currentMailbox.name}"? This cannot be undone.`)) return;
-            const result = await api(`/mailboxes/${currentMailbox.id}/emails`, { method: 'DELETE' });
-            alert(`Deleted ${result.deleted} email(s)`);
-            loadEmails();
-        }
-
-        // Selection
-        function toggleSelectAll() {
-            const checked = document.getElementById('select-all').checked;
-            document.querySelectorAll('.email-checkbox').forEach(cb => cb.checked = checked);
-            updateDeleteBtn();
-        }
-
-        function updateDeleteBtn() {
-            const count = document.querySelectorAll('.email-checkbox:checked').length;
-            document.getElementById('selected-count').textContent = count;
-            document.getElementById('delete-selected-btn').style.display = count > 0 ? 'inline-block' : 'none';
-        }
-
-        async function deleteSelected() {
-            const ids = Array.from(document.querySelectorAll('.email-checkbox:checked')).map(cb => cb.value);
-            if (ids.length === 0) return;
-            if (!confirm(`Delete ${ids.length} selected email(s)?`)) return;
-
-            for (const id of ids) {
-                await api(`/emails/${id}`, { method: 'DELETE' });
-            }
-            alert(`Deleted ${ids.length} email(s)`);
-            loadEmails();
-        }
-
-        // Init: check if logged in
-        if (API_KEY) {
-            showApp();
-        } else {
-            showLogin();
-        }
-
-        // Handle direct email link via hash
-        if (window.location.hash.startsWith('#email=')) {
-            if (API_KEY) {
-                const emailId = window.location.hash.substring(7);
-                showApp();
-                viewEmail(emailId);
-            }
-        }
-
-        // Enter key support
-        document.getElementById('login-password').addEventListener('keypress', e => {
-            if (e.key === 'Enter') login();
-        });
-        document.getElementById('reg-password2').addEventListener('keypress', e => {
-            if (e.key === 'Enter') register();
-        });
-
-        // Search
-        let searchTimeout = null;
-        async function handleSearch(e) {
-            clearTimeout(searchTimeout);
-            const q = e.target.value.trim();
-            if (!q) {
-                document.getElementById('search-results').style.display = 'none';
-                if (currentMailbox) loadEmails();
-                return;
-            }
-            searchTimeout = setTimeout(() => searchEmails(q), 300);
-        }
-
-        async function searchEmails(q) {
-            const results = await api(`/search?q=${encodeURIComponent(q)}`);
-            const list = document.getElementById('emails-list');
-            const resultsInfo = document.getElementById('search-results');
-            resultsInfo.style.display = 'block';
-            resultsInfo.textContent = `${results.length} result(s) for "${q}"`;
-            list.innerHTML = results.map(e => `
-                <div class="email-item" onclick="viewEmail('${e.id}')">
-                    <div class="from">${e.from}</div>
-                    <div class="subject">${e.subject || '(no subject)'}</div>
-                    <div class="time">${new Date(e.received_at).toLocaleString()}</div>
-                </div>
-            `).join('') || '<div class="empty">No results found</div>';
-        }
-
-        // Forward
-        function showForwardModal() {
-            document.getElementById('forward-modal').style.display = 'block';
-            document.getElementById('forward-to').value = '';
-            document.getElementById('forward-to').focus();
-        }
-
-        function closeForwardModal() {
-            document.getElementById('forward-modal').style.display = 'none';
-        }
-
-        // Raw email view
-        async function showRaw() {
-            if (!currentEmail) return;
-            const raw = await fetch(`/api/emails/${currentEmail.id}/raw`, {
-                headers: { 'X-API-Key': API_KEY }
-            }).then(r => r.text());
-
-            document.getElementById('email-raw-headers').textContent = raw;
-            document.getElementById('email-raw-title').textContent = 'Raw Email';
-            document.getElementById('email-headers-section').style.display = 'block';
-        }
-
-        function hideHeaders() {
-            document.getElementById('email-headers-section').style.display = 'none';
-        }
-
-        async function forwardEmail() {
-            if (!currentEmail) return;
-            const toInput = document.getElementById('forward-to').value.trim();
-            if (!toInput) {
-                alert('Please enter at least one recipient');
-                return;
-            }
-            const to = toInput.split(',').map(s => s.trim()).filter(s => s);
-            try {
-                await api(`/emails/${currentEmail.id}/forward`, {
-                    method: 'POST',
-                    body: JSON.stringify({ to })
-                });
-                closeForwardModal();
-                alert('Email forwarded successfully!');
-            } catch (e) {
-                alert('Failed to forward email: ' + e.message);
-            }
-        }
-    </script>
+    <script src="/app.js"></script>
 </body>
 </html>

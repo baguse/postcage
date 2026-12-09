@@ -1,0 +1,825 @@
+let currentMailbox = null;
+let currentEmail = null;
+let currentRawEmail = null;
+let previewMode = 'html';
+let viewportMode = 'desktop';
+let activeView = 'inbox';
+let logsExpanded = false;
+let API_KEY = localStorage.getItem('api_key') || '';
+let ws = null;
+let searchTimeout = null;
+
+// --- Utilities ---
+
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function formatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+}
+
+function formatRelativeTime(dateStr) {
+    const diff = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return new Date(dateStr).toLocaleDateString();
+}
+
+function showToast(message, type = 'success') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3200);
+}
+
+function openDialog(id) {
+    const dialog = document.getElementById(id);
+    if (dialog && !dialog.open) dialog.showModal();
+}
+
+function closeDialog(id) {
+    const dialog = document.getElementById(id);
+    if (dialog && dialog.open) dialog.close();
+}
+
+function confirmDialog(title, message) {
+    return new Promise((resolve) => {
+        const dialog = document.getElementById('confirm-modal');
+        document.getElementById('confirm-title').textContent = title;
+        document.getElementById('confirm-message').textContent = message;
+
+        const okBtn = document.getElementById('confirm-ok');
+        const cancelBtn = document.getElementById('confirm-cancel');
+
+        const cleanup = (result) => {
+            okBtn.removeEventListener('click', onOk);
+            cancelBtn.removeEventListener('click', onCancel);
+            dialog.removeEventListener('cancel', onCancel);
+            if (dialog.open) dialog.close();
+            resolve(result);
+        };
+
+        const onOk = () => cleanup(true);
+        const onCancel = () => cleanup(false);
+
+        okBtn.addEventListener('click', onOk);
+        cancelBtn.addEventListener('click', onCancel);
+        dialog.addEventListener('cancel', onCancel);
+        dialog.showModal();
+    });
+}
+
+// Light-dismiss for all native <dialog> backdrops
+document.querySelectorAll('dialog.modal').forEach((dialog) => {
+    dialog.addEventListener('click', (e) => {
+        if (e.target === dialog) dialog.close();
+    });
+});
+
+// --- Theme ---
+
+function initTheme() {
+    const saved = localStorage.getItem('theme') || 'dark';
+    applyTheme(saved);
+}
+
+function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('theme', theme);
+    const btn = document.getElementById('theme-toggle');
+    if (btn) btn.textContent = theme === 'dark' ? '☀️' : '🌙';
+}
+
+function toggleTheme() {
+    const current = document.documentElement.getAttribute('data-theme') || 'dark';
+    applyTheme(current === 'dark' ? 'light' : 'dark');
+}
+
+// --- API Helper ---
+
+async function api(path, options = {}) {
+    const resp = await fetch('/api' + path, {
+        ...options,
+        headers: {
+            'X-API-Key': API_KEY,
+            'Content-Type': 'application/json',
+            ...options.headers
+        }
+    });
+    if (!resp.ok) {
+        let errMsg = `API error: ${resp.status}`;
+        try {
+            const body = await resp.json();
+            if (body.error) errMsg = body.error;
+        } catch (_) {}
+        throw new Error(errMsg);
+    }
+    return resp.json();
+}
+
+// --- Auth ---
+
+function showLogin() {
+    document.getElementById('tab-login').classList.add('active');
+    document.getElementById('tab-register').classList.remove('active');
+    document.getElementById('login-form').classList.remove('hidden');
+    document.getElementById('register-form').classList.add('hidden');
+    document.getElementById('auth-error').classList.add('hidden');
+}
+
+function showRegister() {
+    document.getElementById('tab-register').classList.add('active');
+    document.getElementById('tab-login').classList.remove('active');
+    document.getElementById('register-form').classList.remove('hidden');
+    document.getElementById('login-form').classList.add('hidden');
+    document.getElementById('auth-error').classList.add('hidden');
+}
+
+function showAuthError(msg) {
+    const el = document.getElementById('auth-error');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+}
+
+async function login() {
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    if (!username || !password) {
+        showAuthError('Please fill in all fields');
+        return;
+    }
+    try {
+        const resp = await fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            showAuthError(data.error || 'Login failed');
+            return;
+        }
+        API_KEY = data.api_key;
+        localStorage.setItem('api_key', API_KEY);
+        localStorage.setItem('username', data.username);
+        showApp();
+    } catch (_) {
+        showAuthError('Connection error');
+    }
+}
+
+async function register() {
+    const username = document.getElementById('reg-username').value.trim();
+    const password = document.getElementById('reg-password').value;
+    const password2 = document.getElementById('reg-password2').value;
+    if (!username || !password) {
+        showAuthError('Please fill in all fields');
+        return;
+    }
+    if (password !== password2) {
+        showAuthError('Passwords do not match');
+        return;
+    }
+    try {
+        const resp = await fetch('/api/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            showAuthError(data.error || 'Registration failed');
+            return;
+        }
+        API_KEY = data.api_key;
+        localStorage.setItem('api_key', API_KEY);
+        localStorage.setItem('username', data.username);
+        showApp();
+    } catch (_) {
+        showAuthError('Connection error');
+    }
+}
+
+function logout() {
+    localStorage.removeItem('api_key');
+    localStorage.removeItem('username');
+    API_KEY = '';
+    currentMailbox = null;
+    currentEmail = null;
+    if (ws) {
+        ws.close();
+        ws = null;
+    }
+    document.getElementById('app-screen').classList.add('hidden');
+    document.getElementById('auth-screen').classList.remove('hidden');
+    showLogin();
+}
+
+function showApp() {
+    document.getElementById('auth-screen').classList.add('hidden');
+    document.getElementById('app-screen').classList.remove('hidden');
+    const username = localStorage.getItem('username') || 'user';
+    document.getElementById('current-username').textContent = username;
+    document.getElementById('sandbox-addr').textContent = `${username}@localhost`;
+    loadMailboxes();
+    loadTTL();
+    connectLogs();
+}
+
+function copySMTPAddress() {
+    const addr = document.getElementById('sandbox-addr').textContent;
+    navigator.clipboard?.writeText(addr).then(() => {
+        showToast(`Copied ${addr}`);
+    }).catch(() => {
+        showToast(addr);
+    });
+}
+
+// --- Navigation ---
+
+function switchView(view) {
+    activeView = view;
+    document.getElementById('nav-inbox').classList.toggle('active', view === 'inbox');
+    document.getElementById('nav-webhooks').classList.toggle('active', view === 'webhooks');
+    document.getElementById('inbox-view').classList.toggle('hidden', view !== 'inbox');
+    document.getElementById('webhooks-view').classList.toggle('hidden', view !== 'webhooks');
+    if (view === 'webhooks') {
+        loadWebhooks();
+    }
+}
+
+// --- TTL ---
+
+async function loadTTL() {
+    try {
+        const me = await api('/me');
+        if (me.ttl !== undefined) {
+            document.getElementById('ttl-select').value = me.ttl;
+        }
+    } catch (_) {}
+}
+
+async function updateTTL() {
+    try {
+        const hours = parseInt(document.getElementById('ttl-select').value, 10);
+        await api('/ttl', {
+            method: 'PUT',
+            body: JSON.stringify({ ttl_hours: hours })
+        });
+        showToast('Auto-delete setting updated');
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+// --- WebSocket Live Logs & Auto-Refresh ---
+
+function connectLogs() {
+    if (!API_KEY) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${protocol}//${location.host}/api/ws`);
+
+    ws.onopen = () => {
+        document.getElementById('log-dot').className = 'status-dot connected';
+        document.getElementById('log-status').textContent = 'connected';
+    };
+
+    ws.onmessage = (event) => {
+        const entry = JSON.parse(event.data);
+        addLogEntry(entry);
+        if (entry.type === 'email' && API_KEY) {
+            loadMailboxes().catch(console.error);
+            if (currentMailbox && !document.getElementById('search-input').value.trim()) {
+                loadEmails().catch(console.error);
+            }
+        }
+    };
+
+    ws.onclose = () => {
+        document.getElementById('log-dot').className = 'status-dot disconnected';
+        document.getElementById('log-status').textContent = 'disconnected';
+        if (API_KEY) {
+            setTimeout(connectLogs, 3000);
+        }
+    };
+
+    ws.onerror = () => {
+        ws?.close();
+    };
+}
+
+function toggleLogsDrawer() {
+    logsExpanded = !logsExpanded;
+    document.getElementById('logs-list').classList.toggle('hidden', !logsExpanded);
+    document.getElementById('logs-chevron').textContent = logsExpanded ? '▼' : '▲';
+}
+
+function clearLogs() {
+    document.getElementById('logs-list').innerHTML = '';
+}
+
+function addLogEntry(entry) {
+    const list = document.getElementById('logs-list');
+    const div = document.createElement('div');
+    div.className = 'log-row';
+    const time = new Date(entry.timestamp).toLocaleTimeString();
+    div.innerHTML = `
+        <span class="log-time">${escapeHtml(time)}</span>
+        <span class="log-type">[${escapeHtml((entry.type || 'info').toUpperCase())}]</span>
+        <span>${escapeHtml(entry.message)}</span>
+        ${entry.details ? `<div class="log-details">${escapeHtml(entry.details)}</div>` : ''}
+    `;
+    list.insertBefore(div, list.firstChild);
+    while (list.children.length > 100) {
+        list.removeChild(list.lastChild);
+    }
+}
+
+// --- Mailboxes ---
+
+async function loadMailboxes() {
+    const mailboxes = await api('/mailboxes');
+    const list = document.getElementById('mailboxes-list');
+    if (!mailboxes || mailboxes.length === 0) {
+        list.innerHTML = '<div style="padding:12px; color:var(--text-muted); font-size:12px;">No mailboxes yet</div>';
+        return;
+    }
+
+    list.innerHTML = mailboxes.map(m => `
+        <div class="mailbox-item ${currentMailbox?.id === m.id ? 'active' : ''}"
+             onclick="selectMailbox('${escapeHtml(m.id)}', '${escapeHtml(m.name)}')">
+            <span class="mailbox-name">📁 ${escapeHtml(m.name)}</span>
+            <button type="button" class="mailbox-del"
+                    onclick="event.stopPropagation(); deleteMailbox('${escapeHtml(m.id)}', '${escapeHtml(m.name)}')"
+                    title="Delete mailbox">&times;</button>
+        </div>
+    `).join('');
+
+    if (!currentMailbox && mailboxes.length > 0) {
+        selectMailbox(mailboxes[0].id, mailboxes[0].name);
+    }
+}
+
+async function selectMailbox(id, name) {
+    currentMailbox = { id, name };
+    switchView('inbox');
+    await loadMailboxes();
+    await loadEmails();
+}
+
+function openCreateMailboxDialog() {
+    document.getElementById('new-mailbox-name').value = '';
+    openDialog('mailbox-modal');
+    document.getElementById('new-mailbox-name').focus();
+}
+
+async function submitCreateMailbox() {
+    const name = document.getElementById('new-mailbox-name').value.trim();
+    if (!name) return;
+    try {
+        await api('/mailboxes', {
+            method: 'POST',
+            body: JSON.stringify({ name })
+        });
+        closeDialog('mailbox-modal');
+        showToast(`Mailbox "${name}" created`);
+        await loadMailboxes();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+async function deleteMailbox(id, name) {
+    const ok = await confirmDialog('Delete Mailbox', `Delete mailbox "${name}" and ALL its emails?`);
+    if (!ok) return;
+    try {
+        await api(`/mailboxes/${id}`, { method: 'DELETE' });
+        if (currentMailbox?.id === id) {
+            currentMailbox = null;
+            closeEmailInspector();
+            document.getElementById('emails-list').innerHTML = `
+                <div class="empty-state"><div><h3>No mailbox selected</h3><p>Choose a mailbox on the left.</p></div></div>
+            `;
+            document.getElementById('email-toolbar').classList.add('hidden');
+        }
+        showToast(`Mailbox "${name}" deleted`);
+        await loadMailboxes();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+// --- Emails ---
+
+async function loadEmails() {
+    if (!currentMailbox) return;
+    const emails = await api(`/mailboxes/${currentMailbox.id}/emails`);
+    const toolbar = document.getElementById('email-toolbar');
+    toolbar.classList.toggle('hidden', emails.length === 0);
+    document.getElementById('select-all').checked = false;
+    updateDeleteBtn();
+    renderEmailList(emails, 'No emails in this mailbox');
+}
+
+function renderEmailList(emails, emptyText) {
+    const list = document.getElementById('emails-list');
+    if (!emails || emails.length === 0) {
+        list.innerHTML = `<div class="empty-state"><div><h3>${escapeHtml(emptyText)}</h3></div></div>`;
+        return;
+    }
+    list.innerHTML = emails.map(e => `
+        <div class="email-row ${currentEmail?.id === e.id ? 'active' : ''}" data-id="${escapeHtml(e.id)}" onclick="viewEmail('${escapeHtml(e.id)}')">
+            <input type="checkbox" class="email-checkbox" value="${escapeHtml(e.id)}"
+                   onchange="updateDeleteBtn()" onclick="event.stopPropagation()">
+            <div class="email-row-body">
+                <div class="email-row-top">
+                    <span class="email-from">${escapeHtml(e.from)}</span>
+                    <span class="email-time" title="${escapeHtml(new Date(e.received_at).toLocaleString())}">${escapeHtml(formatRelativeTime(e.received_at))}</span>
+                </div>
+                <div class="email-subject">${escapeHtml(e.subject || '(no subject)')}</div>
+            </div>
+        </div>
+    `).join('');
+}
+
+async function viewEmail(id) {
+    try {
+        currentEmail = await api(`/emails/${id}`);
+        currentRawEmail = null;
+
+        document.querySelectorAll('.email-row').forEach(el => {
+            el.classList.toggle('active', el.dataset.id === id);
+        });
+        document.getElementById('inbox-view').classList.add('has-email');
+        document.getElementById('inspector-empty').classList.add('hidden');
+        document.getElementById('email-view').classList.remove('hidden');
+
+        document.getElementById('email-subject').textContent = currentEmail.subject || '(no subject)';
+        document.getElementById('email-from').textContent = currentEmail.from || '';
+        document.getElementById('email-to').textContent = currentEmail.to?.map(a => a.Address || a).join(', ') || 'N/A';
+        document.getElementById('email-date').textContent = new Date(currentEmail.received_at).toLocaleString();
+
+        const hasCC = currentEmail.cc && currentEmail.cc.length > 0;
+        document.querySelectorAll('.cc-row').forEach(el => el.classList.toggle('hidden', !hasCC));
+        if (hasCC) {
+            document.getElementById('email-cc').textContent = currentEmail.cc.map(a => a.Address || a).join(', ');
+        }
+
+        const attContainer = document.getElementById('email-attachments');
+        if (currentEmail.attachments && currentEmail.attachments.length > 0) {
+            attContainer.classList.remove('hidden');
+            attContainer.innerHTML = currentEmail.attachments.map(a => `
+                <button type="button" class="att-chip" onclick="downloadAttachment('${escapeHtml(a.id)}', '${escapeHtml(a.filename)}')">
+                    <span>📎 ${escapeHtml(a.filename)}</span>
+                    <span class="att-size">${escapeHtml(formatSize(a.size))}</span>
+                </button>
+            `).join('');
+        } else {
+            attContainer.classList.add('hidden');
+            attContainer.innerHTML = '';
+        }
+
+        setPreviewMode(currentEmail.html_body ? 'html' : 'text');
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+function closeEmailInspector() {
+    currentEmail = null;
+    currentRawEmail = null;
+    document.getElementById('inbox-view').classList.remove('has-email');
+    document.getElementById('email-view').classList.add('hidden');
+    document.getElementById('inspector-empty').classList.remove('hidden');
+    document.querySelectorAll('.email-row').forEach(el => el.classList.remove('active'));
+}
+
+async function setPreviewMode(mode) {
+    previewMode = mode;
+    document.getElementById('mode-html').classList.toggle('active', mode === 'html');
+    document.getElementById('mode-text').classList.toggle('active', mode === 'text');
+    document.getElementById('mode-raw').classList.toggle('active', mode === 'raw');
+    document.getElementById('viewport-toggle').classList.toggle('hidden', mode !== 'html');
+
+    if (!currentEmail) return;
+    const bodyContainer = document.getElementById('email-body');
+    bodyContainer.innerHTML = '';
+
+    if (mode === 'html') {
+        if (!currentEmail.html_body) {
+            bodyContainer.innerHTML = '<div class="empty-state"><div><h3>No HTML body</h3><p>Switch to Text or Raw to inspect this email.</p></div></div>';
+            return;
+        }
+        const iframe = document.createElement('iframe');
+        iframe.className = `email-iframe ${viewportMode === 'mobile' ? 'mobile' : ''}`;
+        iframe.setAttribute('sandbox', 'allow-same-origin');
+        bodyContainer.appendChild(iframe);
+
+        const doc = iframe.contentDocument || iframe.contentWindow.document;
+        doc.open();
+        doc.write(`<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>body{margin:0;padding:16px;font-family:Arial,sans-serif;}</style></head><body>
+${currentEmail.html_body}
+</body></html>`);
+        doc.close();
+    } else if (mode === 'text') {
+        const pre = document.createElement('pre');
+        pre.className = 'email-pre';
+        pre.textContent = currentEmail.text_body || '(no plain text body)';
+        bodyContainer.appendChild(pre);
+    } else if (mode === 'raw') {
+        if (currentRawEmail === null) {
+            currentRawEmail = await fetch(`/api/emails/${currentEmail.id}/raw`, {
+                headers: { 'X-API-Key': API_KEY }
+            }).then(r => r.text());
+        }
+        const pre = document.createElement('pre');
+        pre.className = 'email-pre';
+        pre.textContent = currentRawEmail;
+        bodyContainer.appendChild(pre);
+    }
+}
+
+function setViewport(vp) {
+    viewportMode = vp;
+    document.getElementById('vp-desktop').classList.toggle('active', vp === 'desktop');
+    document.getElementById('vp-mobile').classList.toggle('active', vp === 'mobile');
+    const iframe = document.querySelector('#email-body .email-iframe');
+    if (iframe) {
+        iframe.classList.toggle('mobile', vp === 'mobile');
+    }
+}
+
+async function downloadAttachment(id, filename) {
+    try {
+        const resp = await fetch(`/api/attachments/${id}`, {
+            headers: { 'X-API-Key': API_KEY }
+        });
+        if (!resp.ok) throw new Error('Failed to download attachment');
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+async function deleteCurrentEmail() {
+    if (!currentEmail) return;
+    const ok = await confirmDialog('Delete Email', 'Delete this email permanently?');
+    if (!ok) return;
+    try {
+        await api(`/emails/${currentEmail.id}`, { method: 'DELETE' });
+        closeEmailInspector();
+        showToast('Email deleted');
+        await loadEmails();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+async function deleteAllEmails() {
+    if (!currentMailbox) return;
+    const ok = await confirmDialog('Purge Mailbox', `Delete ALL emails in "${currentMailbox.name}"? This cannot be undone.`);
+    if (!ok) return;
+    try {
+        const result = await api(`/mailboxes/${currentMailbox.id}/emails`, { method: 'DELETE' });
+        closeEmailInspector();
+        showToast(`Deleted ${result.deleted} email(s)`);
+        await loadEmails();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+// --- Selection ---
+
+function toggleSelectAll() {
+    const checked = document.getElementById('select-all').checked;
+    document.querySelectorAll('.email-checkbox').forEach(cb => { cb.checked = checked; });
+    updateDeleteBtn();
+}
+
+function updateDeleteBtn() {
+    const count = document.querySelectorAll('.email-checkbox:checked').length;
+    document.getElementById('selected-count').textContent = count;
+    document.getElementById('delete-selected-btn').classList.toggle('hidden', count === 0);
+}
+
+async function deleteSelected() {
+    const ids = Array.from(document.querySelectorAll('.email-checkbox:checked')).map(cb => cb.value);
+    if (ids.length === 0) return;
+    const ok = await confirmDialog('Delete Selected', `Delete ${ids.length} selected email(s)?`);
+    if (!ok) return;
+    try {
+        for (const id of ids) {
+            await api(`/emails/${id}`, { method: 'DELETE' });
+            if (currentEmail?.id === id) closeEmailInspector();
+        }
+        showToast(`Deleted ${ids.length} email(s)`);
+        await loadEmails();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+// --- Search ---
+
+function handleSearch(e) {
+    clearTimeout(searchTimeout);
+    const q = e.target.value.trim();
+    const meta = document.getElementById('search-results');
+    if (!q) {
+        meta.classList.add('hidden');
+        if (currentMailbox) loadEmails();
+        return;
+    }
+    searchTimeout = setTimeout(() => searchEmails(q), 250);
+}
+
+async function searchEmails(q) {
+    try {
+        const results = await api(`/search?q=${encodeURIComponent(q)}`);
+        const meta = document.getElementById('search-results');
+        meta.classList.remove('hidden');
+        meta.textContent = `${results.length} result(s) for "${q}"`;
+        document.getElementById('email-toolbar').classList.add('hidden');
+        renderEmailList(results, 'No matching emails found');
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+// --- Forward ---
+
+function showForwardModal() {
+    if (!currentEmail) return;
+    document.getElementById('forward-to').value = '';
+    openDialog('forward-modal');
+    document.getElementById('forward-to').focus();
+}
+
+async function forwardEmail() {
+    if (!currentEmail) return;
+    const toInput = document.getElementById('forward-to').value.trim();
+    const to = toInput.split(',').map(s => s.trim()).filter(Boolean);
+    if (to.length === 0) {
+        showToast('Enter at least one recipient', 'error');
+        return;
+    }
+    try {
+        await api(`/emails/${currentEmail.id}/forward`, {
+            method: 'POST',
+            body: JSON.stringify({ to })
+        });
+        closeDialog('forward-modal');
+        showToast('Email forwarded');
+        await loadEmails();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+// --- Webhooks ---
+
+async function loadWebhooks() {
+    try {
+        const webhooks = await api('/webhooks');
+        const list = document.getElementById('webhooks-list');
+        if (!webhooks || webhooks.length === 0) {
+            list.innerHTML = '<div class="empty-state"><div><h3>No webhooks configured</h3><p>Add a webhook to receive HTTP POST callbacks when emails arrive.</p></div></div>';
+            return;
+        }
+        list.innerHTML = webhooks.map(w => `
+            <div class="webhook-card">
+                <div class="webhook-info">
+                    <div class="webhook-url">${escapeHtml(w.url)}</div>
+                    <div class="webhook-meta">
+                        <span class="badge ${w.active ? 'badge-active' : 'badge-paused'}">${w.active ? 'Active' : 'Paused'}</span>
+                        <span>Event: ${escapeHtml(w.events || 'email.received')}</span>
+                        ${w.secret ? '<span>• Signed (HMAC-SHA256)</span>' : ''}
+                    </div>
+                </div>
+                <div class="webhook-actions">
+                    <button type="button" class="btn btn-sm btn-ghost" onclick="toggleWebhook('${escapeHtml(w.id)}')">${w.active ? 'Pause' : 'Enable'}</button>
+                    <button type="button" class="btn btn-sm btn-ghost" onclick="viewWebhookLogs('${escapeHtml(w.id)}')">Logs</button>
+                    <button type="button" class="btn btn-sm btn-danger" onclick="deleteWebhook('${escapeHtml(w.id)}')">Delete</button>
+                </div>
+            </div>
+        `).join('');
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+function openCreateWebhookModal() {
+    document.getElementById('wh-url').value = '';
+    document.getElementById('wh-secret').value = '';
+    openDialog('webhook-modal');
+    document.getElementById('wh-url').focus();
+}
+
+async function submitCreateWebhook() {
+    const url = document.getElementById('wh-url').value.trim();
+    const secret = document.getElementById('wh-secret').value;
+    if (!url) return;
+    try {
+        await api('/webhooks', {
+            method: 'POST',
+            body: JSON.stringify({ url, secret, events: 'email.received' })
+        });
+        closeDialog('webhook-modal');
+        showToast('Webhook created');
+        await loadWebhooks();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+async function toggleWebhook(id) {
+    try {
+        await api(`/webhooks/${id}/toggle`, { method: 'PUT' });
+        await loadWebhooks();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+async function deleteWebhook(id) {
+    const ok = await confirmDialog('Delete Webhook', 'Remove this webhook endpoint?');
+    if (!ok) return;
+    try {
+        await api(`/webhooks/${id}`, { method: 'DELETE' });
+        showToast('Webhook deleted');
+        await loadWebhooks();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+async function viewWebhookLogs(id) {
+    try {
+        const logs = await api(`/webhooks/${id}/logs`);
+        const body = document.getElementById('webhook-logs-body');
+        if (!logs || logs.length === 0) {
+            body.innerHTML = '<p style="color:var(--text-muted); text-align:center; padding:24px;">No delivery logs yet.</p>';
+        } else {
+            body.innerHTML = logs.map(l => `
+                <div class="log-row">
+                    <span class="badge ${l.success ? 'badge-active' : 'badge-fail'}">${l.status_code || 'ERR'}</span>
+                    <span class="log-time">${escapeHtml(new Date(l.created_at).toLocaleString())}</span>
+                    <span>Email: ${escapeHtml(l.email_id)}</span>
+                    ${l.response ? `<div class="log-details">${escapeHtml(l.response)}</div>` : ''}
+                </div>
+            `).join('');
+        }
+        openDialog('webhook-logs-modal');
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+// --- Keyboard Shortcuts ---
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+        if (!document.getElementById('app-screen').classList.contains('hidden')) {
+            e.preventDefault();
+            switchView('inbox');
+            document.getElementById('search-input').focus();
+        }
+    }
+});
+
+// --- Init ---
+
+initTheme();
+if (API_KEY) {
+    showApp();
+    if (window.location.hash.startsWith('#email=')) {
+        const emailId = window.location.hash.substring(7);
+        viewEmail(emailId);
+    }
+} else {
+    showLogin();
+}
