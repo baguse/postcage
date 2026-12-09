@@ -21,9 +21,16 @@ import (
 	"github.com/email-sandbox/internal/store"
 )
 
+type webhookJob struct {
+	webhook models.Webhook
+	emailID string
+	payload map[string]interface{}
+}
+
 type Dispatcher struct {
 	store  *store.Store
 	client *http.Client
+	jobs   chan webhookJob
 }
 
 func NewDispatcher(s *store.Store) *Dispatcher {
@@ -50,12 +57,23 @@ func NewDispatcher(s *store.Store) *Dispatcher {
 		},
 	}
 
-	return &Dispatcher{
+	d := &Dispatcher{
 		store: s,
 		client: &http.Client{
 			Timeout:   10 * time.Second,
 			Transport: transport,
 		},
+		jobs: make(chan webhookJob, 256),
+	}
+	for i := 0; i < 4; i++ {
+		go d.worker()
+	}
+	return d
+}
+
+func (d *Dispatcher) worker() {
+	for job := range d.jobs {
+		d.trigger(job.webhook, job.emailID, job.payload)
 	}
 }
 
@@ -119,9 +137,11 @@ func (d *Dispatcher) Dispatch(userID string, email models.Email) {
 		if wh.Events != "" && wh.Events != "*" && !strings.Contains(wh.Events, "email.received") {
 			continue
 		}
-		go func(w models.Webhook) {
-			d.trigger(w, email.ID, payload)
-		}(wh)
+		select {
+		case d.jobs <- webhookJob{webhook: wh, emailID: email.ID, payload: payload}:
+		default:
+			log.Printf("Webhook queue full, dropping delivery for webhook %s", wh.ID)
+		}
 	}
 }
 
@@ -132,37 +152,59 @@ func (d *Dispatcher) trigger(w models.Webhook, emailID string, payload map[strin
 		return
 	}
 
-	req, err := http.NewRequest("POST", w.URL, bytes.NewReader(body))
-	if err != nil {
-		if logErr := d.store.CreateWebhookLog(context.Background(), w.ID, emailID, 0, err.Error(), false); logErr != nil {
-			log.Printf("Failed to save webhook log: %v", logErr)
-		}
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Webhook-Event", "email.received")
-	req.Header.Set("X-Webhook-ID", w.ID)
-
+	var sig string
 	if w.Secret != "" {
 		mac := hmac.New(sha256.New, []byte(w.Secret))
 		mac.Write(body)
-		sig := hex.EncodeToString(mac.Sum(nil))
-		req.Header.Set("X-Webhook-Signature", "sha256="+sig)
+		sig = "sha256=" + hex.EncodeToString(mac.Sum(nil))
 	}
 
-	resp, err := d.client.Do(req)
-	if err != nil {
-		if logErr := d.store.CreateWebhookLog(context.Background(), w.ID, emailID, 0, err.Error(), false); logErr != nil {
-			log.Printf("Failed to save webhook log: %v", logErr)
+	var lastStatus int
+	var lastResp string
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * 500 * time.Millisecond)
 		}
-		log.Printf("Webhook failed: %v", err)
-		return
-	}
-	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	success := resp.StatusCode >= 200 && resp.StatusCode < 300
-	if logErr := d.store.CreateWebhookLog(context.Background(), w.ID, emailID, resp.StatusCode, string(respBody), success); logErr != nil {
+		req, err := http.NewRequest("POST", w.URL, bytes.NewReader(body))
+		if err != nil {
+			if logErr := d.store.CreateWebhookLog(context.Background(), w.ID, emailID, 0, err.Error(), false); logErr != nil {
+				log.Printf("Failed to save webhook log: %v", logErr)
+			}
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Webhook-Event", "email.received")
+		req.Header.Set("X-Webhook-ID", w.ID)
+		if sig != "" {
+			req.Header.Set("X-Webhook-Signature", sig)
+		}
+
+		resp, err := d.client.Do(req)
+		if err != nil {
+			lastStatus = 0
+			lastResp = err.Error()
+			log.Printf("Webhook attempt %d failed: %v", attempt+1, err)
+			continue
+		}
+
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		resp.Body.Close()
+
+		lastStatus = resp.StatusCode
+		lastResp = string(respBody)
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			if logErr := d.store.CreateWebhookLog(context.Background(), w.ID, emailID, lastStatus, lastResp, true); logErr != nil {
+				log.Printf("Failed to save webhook log: %v", logErr)
+			}
+			return
+		}
+		if resp.StatusCode < 500 {
+			break
+		}
+	}
+
+	if logErr := d.store.CreateWebhookLog(context.Background(), w.ID, emailID, lastStatus, lastResp, false); logErr != nil {
 		log.Printf("Failed to save webhook log: %v", logErr)
 	}
 }
