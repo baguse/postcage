@@ -41,10 +41,10 @@ func Parse(raw []byte) (*ParsedEmail, error) {
 		Raw:     raw,
 	}
 
-	parsed.From = msg.Header.Get("From")
+	parsed.From = decodeHeader(msg.Header.Get("From"))
 	parsed.To = msg.Header["To"]
 	parsed.CC = msg.Header["Cc"]
-	parsed.Subject = msg.Header.Get("Subject")
+	parsed.Subject = decodeHeader(msg.Header.Get("Subject"))
 
 	mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
 	if err != nil {
@@ -70,6 +70,17 @@ func Parse(raw []byte) (*ParsedEmail, error) {
 	}
 
 	return parsed, nil
+}
+
+func decodeHeader(val string) string {
+	if val == "" {
+		return ""
+	}
+	dec := new(mime.WordDecoder)
+	if decoded, err := dec.DecodeHeader(val); err == nil {
+		return decoded
+	}
+	return val
 }
 
 func decodePart(data []byte, transferEnc string) []byte {
