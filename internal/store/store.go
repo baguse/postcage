@@ -90,6 +90,12 @@ func (s *Store) Migrate(ctx context.Context) error {
 	s.pool.Exec(ctx, `ALTER TABLE emails ADD COLUMN IF NOT EXISTS flags TEXT[] NOT NULL DEFAULT '{}'`)
 	s.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_emails_uid ON emails(mailbox_id, uid)`)
 
+	// Best-effort trigram indexes for fast LIKE '%...%' search
+	if _, err := s.pool.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS pg_trgm`); err == nil {
+		s.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_emails_subject_trgm ON emails USING gin (LOWER(subject) gin_trgm_ops)`)
+		s.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_emails_from_trgm ON emails USING gin (LOWER(from_addr) gin_trgm_ops)`)
+	}
+
 	webhookQueries := []string{
 		`CREATE TABLE IF NOT EXISTS webhooks (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -440,7 +446,7 @@ func (s *Store) GetAttachment(ctx context.Context, id string) (*models.Attachmen
 
 func (s *Store) SearchEmails(ctx context.Context, userID, query string) ([]models.Email, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT e.id, e.mailbox_id, e.from_addr, e.to_addrs, e.cc_addrs, e.subject, e.html_body, e.text_body, e.received_at
+		`SELECT e.id, e.mailbox_id, e.from_addr, e.to_addrs, e.cc_addrs, e.subject, e.received_at
 		 FROM emails e
 		 JOIN mailboxes m ON e.mailbox_id = m.id
 		 WHERE m.user_id = $1
@@ -461,7 +467,7 @@ func (s *Store) SearchEmails(ctx context.Context, userID, query string) ([]model
 	for rows.Next() {
 		var e models.Email
 		var toAddrs, ccAddrs []string
-		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.HTMLBody, &e.TextBody, &e.ReceivedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.ReceivedAt); err != nil {
 			return nil, err
 		}
 		for _, addr := range toAddrs {
