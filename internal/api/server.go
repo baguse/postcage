@@ -458,7 +458,7 @@ func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
 		"id":       userID,
 		"username": user.Username,
 		"api_key":  user.APIKey,
-		"ttl":      int(user.TTL.Hours()),
+		"ttl":      user.TTL,
 	})
 }
 
