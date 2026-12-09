@@ -26,6 +26,7 @@ type Store interface {
 	FindOrCreateMailbox(ctx context.Context, userID, name string) (*models.Mailbox, error)
 	GetMailboxesByUser(ctx context.Context, userID string) ([]models.Mailbox, error)
 	GetEmailsByMailboxWithRaw(ctx context.Context, mailboxID string) ([]models.Email, error)
+	GetMailboxStats(ctx context.Context, mailboxID string) (*store.MailboxStats, error)
 	DeleteMailbox(ctx context.Context, id string) error
 	RenameMailbox(ctx context.Context, userID, oldName, newName string) error
 	CreateEmail(ctx context.Context, email *models.Email) error
@@ -158,24 +159,15 @@ func (s *Session) Status(mailbox string, options *imap.StatusOptions) (*imap.Sta
 		return nil, &imap.Error{Type: imap.StatusResponseTypeNo, Code: imap.ResponseCodeNonExistent, Text: "mailbox does not exist"}
 	}
 
-	emails, err := s.store.GetEmailsByMailboxWithRaw(ctx, m.ID)
+	stats, err := s.store.GetMailboxStats(ctx, m.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	numMessages := uint32(len(emails))
-	var uidNext imap.UID = 1
-	var totalSize int64
-	var numUnseen uint32
-	for _, e := range emails {
-		if imap.UID(e.UID) >= uidNext {
-			uidNext = imap.UID(e.UID) + 1
-		}
-		totalSize += int64(len(e.RawEmail))
-		if !hasFlag(e.Flags, imap.FlagSeen) {
-			numUnseen++
-		}
-	}
+	numMessages := stats.NumMessages
+	uidNext := imap.UID(stats.UIDNext)
+	totalSize := stats.TotalSize
+	numUnseen := stats.NumUnseen
 	var numRecent uint32
 	var numDeleted uint32
 	var deletedStorage int64
@@ -348,13 +340,17 @@ func (s *Session) Poll(w *imapserver.UpdateWriter, allowExpunge bool) error {
 	if s.selectedMailbox == nil {
 		return nil
 	}
-	emails, err := s.store.GetEmailsByMailboxWithRaw(context.Background(), s.selectedMailbox.ID)
+	stats, err := s.store.GetMailboxStats(context.Background(), s.selectedMailbox.ID)
 	if err != nil {
 		return err
 	}
-	if len(emails) != len(s.emails) {
+	if int(stats.NumMessages) != len(s.emails) {
+		emails, err := s.store.GetEmailsByMailboxWithRaw(context.Background(), s.selectedMailbox.ID)
+		if err != nil {
+			return err
+		}
 		s.emails = emails
-		return w.WriteNumMessages(uint32(len(emails)))
+		return w.WriteNumMessages(stats.NumMessages)
 	}
 	return nil
 }

@@ -255,10 +255,16 @@ func (s *Store) CreateEmail(ctx context.Context, e *models.Email) error {
 	return err
 }
 
-func (s *Store) GetEmailsByMailbox(ctx context.Context, mailboxID string) ([]models.Email, error) {
+func (s *Store) GetEmailsByMailbox(ctx context.Context, mailboxID string, limit, offset int) ([]models.Email, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, mailbox_id, from_addr, to_addrs, cc_addrs, subject, html_body, text_body, received_at
-		 FROM emails WHERE mailbox_id = $1 ORDER BY received_at DESC`, mailboxID,
+		`SELECT id, mailbox_id, from_addr, to_addrs, cc_addrs, subject, received_at
+		 FROM emails WHERE mailbox_id = $1 ORDER BY received_at DESC LIMIT $2 OFFSET $3`, mailboxID, limit, offset,
 	)
 	if err != nil {
 		return nil, err
@@ -269,7 +275,7 @@ func (s *Store) GetEmailsByMailbox(ctx context.Context, mailboxID string) ([]mod
 	for rows.Next() {
 		var e models.Email
 		var toAddrs, ccAddrs []string
-		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.HTMLBody, &e.TextBody, &e.ReceivedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.ReceivedAt); err != nil {
 			return nil, err
 		}
 		for _, addr := range toAddrs {
@@ -485,6 +491,30 @@ func (s *Store) GetRawEmail(ctx context.Context, id string) ([]byte, error) {
 		return nil, nil
 	}
 	return raw, err
+}
+
+type MailboxStats struct {
+	NumMessages uint32
+	NumUnseen   uint32
+	UIDNext     uint32
+	TotalSize   int64
+}
+
+func (s *Store) GetMailboxStats(ctx context.Context, mailboxID string) (*MailboxStats, error) {
+	var st MailboxStats
+	var maxUID int64
+	err := s.pool.QueryRow(ctx,
+		`SELECT COUNT(*),
+		        COUNT(*) FILTER (WHERE NOT ('\Seen' = ANY(flags))),
+		        COALESCE(MAX(uid), 0),
+		        COALESCE(SUM(octet_length(raw_email)), 0)
+		 FROM emails WHERE mailbox_id = $1`, mailboxID,
+	).Scan(&st.NumMessages, &st.NumUnseen, &maxUID, &st.TotalSize)
+	if err != nil {
+		return nil, err
+	}
+	st.UIDNext = uint32(maxUID) + 1
+	return &st, nil
 }
 
 // IMAP helpers

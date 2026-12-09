@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/email-sandbox/internal/models"
+	"github.com/email-sandbox/internal/store"
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 	"golang.org/x/crypto/bcrypt"
@@ -102,6 +103,26 @@ func (m *memStore) GetEmailsByMailboxWithRaw(_ context.Context, mailboxID string
 		}
 	}
 	return out, nil
+}
+
+func (m *memStore) GetMailboxStats(_ context.Context, mailboxID string) (*store.MailboxStats, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := &store.MailboxStats{UIDNext: 1}
+	for _, e := range m.emails {
+		if e.MailboxID != mailboxID {
+			continue
+		}
+		st.NumMessages++
+		st.TotalSize += int64(len(e.RawEmail))
+		if e.UID >= st.UIDNext {
+			st.UIDNext = e.UID + 1
+		}
+		if !hasFlag(e.Flags, imap.FlagSeen) {
+			st.NumUnseen++
+		}
+	}
+	return st, nil
 }
 
 func (m *memStore) DeleteMailbox(_ context.Context, id string) error {

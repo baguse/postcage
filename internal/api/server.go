@@ -12,6 +12,7 @@ import (
 	"net/mail"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"sync"
 	"time"
 
@@ -282,7 +283,9 @@ func (s *Server) listEmails(w http.ResponseWriter, r *http.Request) {
 	if !s.verifyMailboxOwnership(w, r, mailboxID) {
 		return
 	}
-	emails, err := s.store.GetEmailsByMailbox(r.Context(), mailboxID)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	emails, err := s.store.GetEmailsByMailbox(r.Context(), mailboxID, limit, offset)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
