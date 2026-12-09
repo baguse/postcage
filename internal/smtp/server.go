@@ -50,6 +50,10 @@ type Session struct {
 func (s *Session) AuthPlain(username, password string) error {
 	ctx := context.Background()
 	user, err := s.store.GetUserByUsername(ctx, username)
+	if (err != nil || user == nil) && strings.Contains(username, "@") {
+		localPart := strings.SplitN(username, "@", 2)[0]
+		user, err = s.store.GetUserByUsername(ctx, localPart)
+	}
 	if err != nil || user == nil {
 		return fmt.Errorf("authentication failed")
 	}
@@ -59,9 +63,9 @@ func (s *Session) AuthPlain(username, password string) error {
 	}
 
 	s.user = user
-	log.Printf("SMTP Auth: %s (user_id=%s)", username, user.ID)
+	log.Printf("SMTP Auth: %s (user_id=%s)", user.Username, user.ID)
 	if s.broadcaster != nil {
-		s.broadcaster.Log("auth", fmt.Sprintf("User authenticated: %s", username), "")
+		s.broadcaster.Log("auth", fmt.Sprintf("User authenticated: %s", user.Username), "")
 	}
 	return nil
 }

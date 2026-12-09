@@ -88,6 +88,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 	s.pool.Exec(ctx, `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255)`)
 	s.pool.Exec(ctx, `ALTER TABLE users ADD COLUMN IF NOT EXISTS ttl_hours INTEGER DEFAULT 0`)
 	s.pool.Exec(ctx, `ALTER TABLE emails ADD COLUMN IF NOT EXISTS cc_addrs TEXT[]`)
+	s.pool.Exec(ctx, `ALTER TABLE emails ADD COLUMN IF NOT EXISTS uid SERIAL`)
+	s.pool.Exec(ctx, `ALTER TABLE emails ADD COLUMN IF NOT EXISTS flags TEXT[] NOT NULL DEFAULT '{}'`)
+	s.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_emails_uid ON emails(mailbox_id, uid)`)
 	s.pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS attachments (
 		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 		email_id UUID REFERENCES emails(id) ON DELETE CASCADE,
@@ -529,6 +532,70 @@ func (s *Store) GetRawEmail(ctx context.Context, id string) ([]byte, error) {
 		return nil, nil
 	}
 	return raw, err
+}
+
+// IMAP helpers
+
+func (s *Store) GetEmailsByMailboxWithRaw(ctx context.Context, mailboxID string) ([]models.Email, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, uid, mailbox_id, from_addr, to_addrs, cc_addrs, subject, raw_email, flags, received_at
+		 FROM emails WHERE mailbox_id = $1 ORDER BY uid ASC`, mailboxID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var emails []models.Email
+	for rows.Next() {
+		var e models.Email
+		var toAddrs, ccAddrs []string
+		if err := rows.Scan(&e.ID, &e.UID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.RawEmail, &e.Flags, &e.ReceivedAt); err != nil {
+			return nil, err
+		}
+		for _, addr := range toAddrs {
+			if parsed, err := mail.ParseAddress(addr); err == nil {
+				e.ToAddrs = append(e.ToAddrs, *parsed)
+			}
+		}
+		for _, addr := range ccAddrs {
+			if parsed, err := mail.ParseAddressList(addr); err == nil {
+				for _, p := range parsed {
+					e.CCAddrs = append(e.CCAddrs, *p)
+				}
+			}
+		}
+		emails = append(emails, e)
+	}
+	return emails, nil
+}
+
+func (s *Store) RenameMailbox(ctx context.Context, userID, oldName, newName string) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE mailboxes SET name = $1 WHERE user_id = $2 AND name = $3`,
+		newName, userID, oldName,
+	)
+	return err
+}
+
+func (s *Store) UpdateEmailFlags(ctx context.Context, emailID string, flags []string) error {
+	if flags == nil {
+		flags = []string{}
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE emails SET flags = $1 WHERE id = $2`, flags, emailID)
+	return err
+}
+
+func (s *Store) CopyEmailToMailbox(ctx context.Context, emailID, targetMailboxID string) (uint32, error) {
+	var uid uint32
+	err := s.pool.QueryRow(ctx,
+		`INSERT INTO emails (mailbox_id, from_addr, to_addrs, cc_addrs, subject, raw_email, html_body, text_body, received_at)
+		 SELECT $1, from_addr, to_addrs, cc_addrs, subject, raw_email, html_body, text_body, received_at
+		 FROM emails WHERE id = $2
+		 RETURNING uid`,
+		targetMailboxID, emailID,
+	).Scan(&uid)
+	return uid, err
 }
 
 // Webhook operations

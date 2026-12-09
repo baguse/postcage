@@ -22,11 +22,12 @@ COPY --chown=app:app web/ ./web/
 
 ENV HTTP_ADDR=":8080" \
     SMTP_ADDR="0.0.0.0:1025" \
+    IMAP_ADDR="0.0.0.0:1143" \
     WEB_DIR="/app/web"
 
 USER app
 
-EXPOSE 8080 1025
+EXPOSE 8080 1025 1143
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || exit 1

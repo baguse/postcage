@@ -22,8 +22,9 @@ type Mailbox struct {
 }
 
 type Email struct {
-	ID         string         `json:"id" db:"id"`
-	MailboxID  string         `json:"mailbox_id" db:"mailbox_id"`
+	ID          string         `json:"id" db:"id"`
+	UID         uint32         `json:"uid,omitempty" db:"uid"`
+	MailboxID   string         `json:"mailbox_id" db:"mailbox_id"`
 	FromAddr   string         `json:"from" db:"from_addr"`
 	ToAddrs    []mail.Address `json:"to" db:"to_addrs"`
 	CCAddrs    []mail.Address `json:"cc,omitempty"`
@@ -31,8 +32,9 @@ type Email struct {
 	RawEmail   []byte         `json:"-" db:"raw_email"`
 	HTMLBody   string         `json:"html_body,omitempty" db:"html_body"`
 	TextBody   string         `json:"text_body,omitempty" db:"text_body"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	ReceivedAt time.Time      `json:"received_at" db:"received_at"`
+	Attachments []Attachment   `json:"attachments,omitempty"`
+	Flags       []string       `json:"flags,omitempty" db:"flags"`
+	ReceivedAt  time.Time      `json:"received_at" db:"received_at"`
 }
 
 type Attachment struct {

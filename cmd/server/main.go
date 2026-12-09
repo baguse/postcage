@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/email-sandbox/internal/api"
+	imaplib "github.com/email-sandbox/internal/imap"
 	"github.com/email-sandbox/internal/logstream"
 	smtplib "github.com/email-sandbox/internal/smtp"
 	"github.com/email-sandbox/internal/store"
@@ -31,6 +32,11 @@ func main() {
 	smtpAddr := os.Getenv("SMTP_ADDR")
 	if smtpAddr == "" {
 		smtpAddr = "0.0.0.0:1025"
+	}
+
+	imapAddr := os.Getenv("IMAP_ADDR")
+	if imapAddr == "" {
+		imapAddr = "0.0.0.0:1143"
 	}
 
 	ctx := context.Background()
@@ -83,6 +89,19 @@ func main() {
 		log.Printf("SMTP server listening on %s", ln.Addr().String())
 		if err := smtpServer.Serve(ln); err != nil {
 			log.Fatalf("SMTP server error: %v", err)
+		}
+	}()
+
+	// Start IMAP server
+	go func() {
+		imapServer := imaplib.NewServer(s)
+		ln, err := net.Listen("tcp", imapAddr)
+		if err != nil {
+			log.Fatalf("Failed to listen on %s: %v", imapAddr, err)
+		}
+		log.Printf("IMAP server listening on %s", ln.Addr().String())
+		if err := imapServer.Serve(ln); err != nil {
+			log.Fatalf("IMAP server error: %v", err)
 		}
 	}()
 
