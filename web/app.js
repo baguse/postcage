@@ -429,27 +429,40 @@ async function deleteMailbox(id, name) {
 
 // --- Emails ---
 
-async function loadEmails() {
+const EMAIL_PAGE_SIZE = 50;
+let loadedEmails = [];
+let emailOffset = 0;
+let hasMoreEmails = false;
+
+async function loadEmails(append = false) {
     if (!currentMailbox) return;
-    const emails = await api(`/mailboxes/${currentMailbox.id}/emails`);
+    if (!append) {
+        emailOffset = 0;
+        loadedEmails = [];
+    }
+    const batch = await api(`/mailboxes/${currentMailbox.id}/emails?limit=${EMAIL_PAGE_SIZE}&offset=${emailOffset}`);
+    hasMoreEmails = batch.length === EMAIL_PAGE_SIZE;
+    emailOffset += batch.length;
+    loadedEmails = append ? [...loadedEmails, ...batch] : batch;
+
     const toolbar = document.getElementById('email-toolbar');
-    toolbar.classList.toggle('hidden', emails.length === 0);
+    toolbar.classList.toggle('hidden', loadedEmails.length === 0);
     document.getElementById('select-all').checked = false;
     updateDeleteBtn();
-    renderEmailList(emails, 'No emails in this mailbox');
+    renderEmailList(loadedEmails, 'No emails in this mailbox', hasMoreEmails);
 }
 
 function isEmailRead(e) {
     return Array.isArray(e?.flags) && e.flags.includes('\\Seen');
 }
 
-function renderEmailList(emails, emptyText) {
+function renderEmailList(emails, emptyText, showLoadMore = false) {
     const list = document.getElementById('emails-list');
     if (!emails || emails.length === 0) {
         list.innerHTML = `<div class="empty-state"><div><h3>${escapeHtml(emptyText)}</h3></div></div>`;
         return;
     }
-    list.innerHTML = emails.map(e => {
+    const rowsHtml = emails.map(e => {
         const unread = !isEmailRead(e);
         return `
         <div class="email-row ${unread ? 'unread' : ''} ${currentEmail?.id === e.id ? 'active' : ''}" data-id="${escapeHtml(e.id)}" onclick="viewEmail('${escapeHtml(e.id)}')">
@@ -465,6 +478,10 @@ function renderEmailList(emails, emptyText) {
         </div>
     `;
     }).join('');
+    const loadMoreHtml = showLoadMore
+        ? `<div style="padding:12px; text-align:center;"><button type="button" class="btn btn-sm btn-ghost" onclick="loadEmails(true)">Load More</button></div>`
+        : '';
+    list.innerHTML = rowsHtml + loadMoreHtml;
 }
 
 async function viewEmail(id) {
