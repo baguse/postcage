@@ -116,52 +116,6 @@ func (s *Session) Data(r io.Reader) error {
 
 	ctx := context.Background()
 
-	// Determine mailbox from recipient address
-	// Format: [mailbox].[username]@localhost or [username]@localhost
-	var mailbox *models.Mailbox
-	var user *models.User
-	mailboxName := "inbox"
-
-	// Always try to parse the To address for routing
-	localPart := ""
-	if len(s.to) > 0 {
-		parts := strings.SplitN(s.to[0], "@", 2)
-		if len(parts) == 2 {
-			localPart = parts[0]
-		}
-	}
-
-	if localPart != "" {
-		dotIdx := strings.Index(localPart, ".")
-		if dotIdx > 0 {
-			mailboxName = localPart[:dotIdx]
-			username := localPart[dotIdx+1:]
-			user, _ = s.store.GetUserByUsername(ctx, username)
-		} else {
-			// Authenticated user -> their inbox; otherwise lookup by username
-			if s.user != nil {
-				user = s.user
-			} else {
-				user, _ = s.store.GetUserByUsername(ctx, localPart)
-			}
-		}
-	} else if s.user != nil {
-		user = s.user
-	}
-
-	if user != nil {
-		mailbox, err = s.store.FindOrCreateMailbox(ctx, user.ID, mailboxName)
-	}
-
-	if mailbox == nil {
-		_, mailbox, _ = s.store.GetOrCreateDefaultMailbox(ctx)
-	}
-
-	if mailbox == nil {
-		log.Printf("ERROR: No mailbox found for user=%v to=%v", user, s.to)
-		return fmt.Errorf("failed to find or create mailbox")
-	}
-
 	// Parse To addresses from email header (not SMTP envelope which includes all recipients)
 	var toAddrs []mail.Address
 	for _, to := range parsed.To {
@@ -191,66 +145,117 @@ func (s *Session) Data(r io.Reader) error {
 		}
 	}
 
-	// Create email record
-	email := &models.Email{
-		MailboxID:  mailbox.ID,
-		FromAddr:   s.from,
-		ToAddrs:    toAddrs,
-		CCAddrs:    ccAddrs,
-		Subject:    parsed.Subject,
-		RawEmail:   rawEmail,
-		HTMLBody:   parsed.HTMLBody,
-		TextBody:   parsed.TextBody,
+	recipients := s.to
+	if len(recipients) == 0 {
+		recipients = []string{""}
 	}
 
-	if err := s.store.CreateEmail(ctx, email); err != nil {
-		return fmt.Errorf("storing email: %w", err)
-	}
-
-	// Store attachments
-	for _, att := range parsed.Attachments {
-		attachment := &models.Attachment{
-			EmailID:  email.ID,
-			Filename: att.Filename,
-			MimeType: att.MimeType,
-			Size:     att.Size,
-			Data:     att.Data,
+	seenMailboxes := make(map[string]bool)
+	for _, rcpt := range recipients {
+		user, mailbox := s.resolveTargetMailbox(ctx, rcpt)
+		if mailbox == nil {
+			log.Printf("ERROR: No mailbox found for user=%v to=%v", user, rcpt)
+			return fmt.Errorf("failed to find or create mailbox")
 		}
-		if err := s.store.CreateAttachment(ctx, attachment); err != nil {
-			log.Printf("Failed to store attachment: %v", err)
+		if seenMailboxes[mailbox.ID] {
+			continue
 		}
-	}
+		seenMailboxes[mailbox.ID] = true
 
-	username := "anonymous"
-	if user != nil {
-		username = user.Username
-	}
+		email := &models.Email{
+			MailboxID: mailbox.ID,
+			FromAddr:  s.from,
+			ToAddrs:   toAddrs,
+			CCAddrs:   ccAddrs,
+			Subject:   parsed.Subject,
+			RawEmail:  rawEmail,
+			HTMLBody:  parsed.HTMLBody,
+			TextBody:  parsed.TextBody,
+		}
 
-	log.Printf("✉ Email received!")
-	log.Printf("   User:     %s", username)
-	log.Printf("   Subject:  %s", email.Subject)
-	log.Printf("   From:     %s", s.from)
-	log.Printf("   To:       %v", s.to)
-	if len(parsed.CC) > 0 {
-		log.Printf("   CC:       %v", parsed.CC)
-	}
-	if len(parsed.Attachments) > 0 {
-		log.Printf("   Attach:   %d file(s)", len(parsed.Attachments))
-	}
-	log.Printf("   Preview:  http://localhost:8080/#email=%s", email.ID)
+		if err := s.store.CreateEmail(ctx, email); err != nil {
+			return fmt.Errorf("storing email: %w", err)
+		}
 
-	if s.broadcaster != nil {
-		details := fmt.Sprintf("From: %s\nTo: %v\nSubject: %s", s.from, s.to, email.Subject)
+		for _, att := range parsed.Attachments {
+			attachment := &models.Attachment{
+				EmailID:  email.ID,
+				Filename: att.Filename,
+				MimeType: att.MimeType,
+				Size:     att.Size,
+				Data:     att.Data,
+			}
+			if err := s.store.CreateAttachment(ctx, attachment); err != nil {
+				log.Printf("Failed to store attachment: %v", err)
+			}
+		}
+
+		username := "anonymous"
+		if user != nil {
+			username = user.Username
+		}
+
+		log.Printf("✉ Email received!")
+		log.Printf("   User:     %s", username)
+		log.Printf("   Subject:  %s", email.Subject)
+		log.Printf("   From:     %s", s.from)
+		log.Printf("   To:       %v", s.to)
+		if len(parsed.CC) > 0 {
+			log.Printf("   CC:       %v", parsed.CC)
+		}
 		if len(parsed.Attachments) > 0 {
-			details += fmt.Sprintf("\nAttachments: %d file(s)", len(parsed.Attachments))
+			log.Printf("   Attach:   %d file(s)", len(parsed.Attachments))
 		}
-		s.broadcaster.LogForUser(mailbox.UserID, "email", fmt.Sprintf("Email received from %s", username), details)
-	}
+		log.Printf("   Preview:  http://localhost:8080/#email=%s", email.ID)
 
-	if s.dispatcher != nil && mailbox.UserID != "" {
-		s.dispatcher.Dispatch(mailbox.UserID, *email)
+		if s.broadcaster != nil {
+			details := fmt.Sprintf("From: %s\nTo: %v\nSubject: %s", s.from, s.to, email.Subject)
+			if len(parsed.Attachments) > 0 {
+				details += fmt.Sprintf("\nAttachments: %d file(s)", len(parsed.Attachments))
+			}
+			s.broadcaster.LogForUser(mailbox.UserID, "email", fmt.Sprintf("Email received from %s", username), details)
+		}
+
+		if s.dispatcher != nil && mailbox.UserID != "" {
+			s.dispatcher.Dispatch(mailbox.UserID, *email)
+		}
 	}
 	return nil
+}
+
+func (s *Session) resolveTargetMailbox(ctx context.Context, rcpt string) (*models.User, *models.Mailbox) {
+	var user *models.User
+	mailboxName := "inbox"
+
+	localPart := ""
+	if rcpt != "" {
+		if parts := strings.SplitN(rcpt, "@", 2); len(parts) == 2 {
+			localPart = parts[0]
+		}
+	}
+
+	if localPart != "" {
+		if dotIdx := strings.Index(localPart, "."); dotIdx > 0 {
+			mailboxName = localPart[:dotIdx]
+			username := localPart[dotIdx+1:]
+			user, _ = s.store.GetUserByUsername(ctx, username)
+		} else if s.user != nil {
+			user = s.user
+		} else {
+			user, _ = s.store.GetUserByUsername(ctx, localPart)
+		}
+	} else if s.user != nil {
+		user = s.user
+	}
+
+	var mailbox *models.Mailbox
+	if user != nil {
+		mailbox, _ = s.store.FindOrCreateMailbox(ctx, user.ID, mailboxName)
+	}
+	if mailbox == nil {
+		_, mailbox, _ = s.store.GetOrCreateDefaultMailbox(ctx)
+	}
+	return user, mailbox
 }
 
 func (s *Session) Reset() {
