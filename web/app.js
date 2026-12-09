@@ -249,6 +249,19 @@ function copySMTPAddress() {
     });
 }
 
+async function sendTestEmail() {
+    try {
+        await api('/test-email', {
+            method: 'POST',
+            body: JSON.stringify({ mailbox_id: currentMailbox?.id || '' })
+        });
+        await loadMailboxes();
+        if (currentMailbox) await loadEmails();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
 // --- Navigation ---
 
 function switchView(view) {

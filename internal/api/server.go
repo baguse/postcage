@@ -141,6 +141,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/attachments/{id}", s.getAttachment)
 		r.Get("/search", s.searchEmails)
 		r.Post("/emails/{id}/forward", s.forwardEmail)
+		r.Post("/test-email", s.sendTestEmail)
 
 		r.Get("/webhooks", s.listWebhooks)
 		r.Post("/webhooks", s.createWebhook)
@@ -537,6 +538,67 @@ func (s *Server) forwardEmail(w http.ResponseWriter, r *http.Request) {
 		"id":        fwdEmail.ID,
 		"to":        req.To,
 	})
+}
+
+func (s *Server) sendTestEmail(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	user, err := s.store.GetUserByID(r.Context(), userID)
+	if err != nil || user == nil {
+		jsonError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req struct {
+		MailboxID string `json:"mailbox_id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	var mailbox *models.Mailbox
+	if req.MailboxID != "" {
+		if !s.verifyMailboxOwnership(w, r, req.MailboxID) {
+			return
+		}
+		mailbox, _ = s.store.GetMailbox(r.Context(), req.MailboxID)
+	}
+	if mailbox == nil {
+		mailbox, err = s.store.FindOrCreateMailbox(r.Context(), userID, "inbox")
+		if err != nil {
+			jsonError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+
+	toAddr := fmt.Sprintf("%s@sandbox.local", user.Username)
+	if user.Username == "" {
+		toAddr = "sandbox@sandbox.local"
+	}
+	subject := fmt.Sprintf("Test Email (%s)", time.Now().Format("15:04:05"))
+	htmlBody := fmt.Sprintf(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:20px;"><h2>Hello from Email Sandbox!</h2><p>This is a one-click test email sent at <strong>%s</strong>.</p><p><a href="https://example.com">Sample HTTPS Link</a></p></body></html>`, time.Now().Format(time.RFC1123))
+	textBody := fmt.Sprintf("Hello from Email Sandbox!\nThis is a one-click test email sent at %s.\nSample link: https://example.com", time.Now().Format(time.RFC1123))
+	raw := fmt.Sprintf("From: noreply@sandbox.local\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n%s",
+		toAddr, subject, time.Now().Format(time.RFC1123Z), htmlBody)
+
+	email := &models.Email{
+		MailboxID: mailbox.ID,
+		FromAddr:  "noreply@sandbox.local",
+		ToAddrs:   []mail.Address{{Address: toAddr}},
+		Subject:   subject,
+		RawEmail:  []byte(raw),
+		HTMLBody:  htmlBody,
+		TextBody:  textBody,
+	}
+	if err := s.store.CreateEmail(r.Context(), email); err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	if s.broadcaster != nil {
+		details := fmt.Sprintf("From: %s\nTo: [%s]\nSubject: %s", email.FromAddr, toAddr, email.Subject)
+		s.broadcaster.LogForUser(userID, "email", fmt.Sprintf("Test email sent to %s", mailbox.Name), details)
+	}
+	s.dispatcher.Dispatch(userID, *email)
+
+	jsonResponse(w, http.StatusCreated, email)
 }
 
 func (s *Server) getMe(w http.ResponseWriter, r *http.Request) {
