@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/mail"
-	"strings"
-	"time"
 
 	"github.com/email-sandbox/internal/models"
 	"github.com/jackc/pgx/v5"
@@ -47,13 +45,13 @@ func (s *Store) Migrate(ctx context.Context) error {
 		)`,
 		`CREATE TABLE IF NOT EXISTS mailboxes (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			user_id UUID REFERENCES users(id),
+			user_id UUID REFERENCES users(id) ON DELETE CASCADE,
 			name VARCHAR(255) NOT NULL,
 			created_at TIMESTAMPTZ DEFAULT NOW()
 		)`,
 		`CREATE TABLE IF NOT EXISTS emails (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			mailbox_id UUID REFERENCES mailboxes(id),
+			mailbox_id UUID REFERENCES mailboxes(id) ON DELETE CASCADE,
 			from_addr TEXT,
 			to_addrs TEXT[],
 			cc_addrs TEXT[],
@@ -91,16 +89,6 @@ func (s *Store) Migrate(ctx context.Context) error {
 	s.pool.Exec(ctx, `ALTER TABLE emails ADD COLUMN IF NOT EXISTS uid SERIAL`)
 	s.pool.Exec(ctx, `ALTER TABLE emails ADD COLUMN IF NOT EXISTS flags TEXT[] NOT NULL DEFAULT '{}'`)
 	s.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_emails_uid ON emails(mailbox_id, uid)`)
-	s.pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS attachments (
-		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-		email_id UUID REFERENCES emails(id) ON DELETE CASCADE,
-		filename TEXT,
-		mime_type TEXT,
-		size INTEGER,
-		data BYTEA,
-		created_at TIMESTAMPTZ DEFAULT NOW()
-	)`)
-	s.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_attachments_email ON attachments(email_id)`)
 
 	webhookQueries := []string{
 		`CREATE TABLE IF NOT EXISTS webhooks (
@@ -150,7 +138,7 @@ func (s *Store) GetUserByAPIKey(ctx context.Context, apiKey string) (*models.Use
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
 	var u models.User
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, username, password_hash, api_key, ttl_hours, created_at FROM users WHERE username = $1`, username,
+		`SELECT id, COALESCE(username, ''), COALESCE(password_hash, ''), api_key, COALESCE(ttl_hours, 0), created_at FROM users WHERE username = $1`, username,
 	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.APIKey, &u.TTL, &u.CreatedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -161,7 +149,7 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*models
 func (s *Store) GetUserByID(ctx context.Context, id string) (*models.User, error) {
 	var u models.User
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, username, api_key, ttl_hours, created_at FROM users WHERE id = $1`, id,
+		`SELECT id, COALESCE(username, ''), api_key, COALESCE(ttl_hours, 0), created_at FROM users WHERE id = $1`, id,
 	).Scan(&u.ID, &u.Username, &u.APIKey, &u.TTL, &u.CreatedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -386,25 +374,6 @@ func (s *Store) FindOrCreateUser(ctx context.Context, apiKey string) (*models.Us
 	return u, nil
 }
 
-func (s *Store) GetMailboxByEmail(ctx context.Context, to string) (*models.Mailbox, error) {
-	// Parse "name@domain" to get the name
-	parts := strings.SplitN(to, "@", 2)
-	if len(parts) != 2 {
-		return nil, nil
-	}
-	name := parts[0]
-
-	// Find mailbox by name (use first match)
-	var m models.Mailbox
-	err := s.pool.QueryRow(ctx,
-		`SELECT id, user_id, name, created_at FROM mailboxes WHERE name = $1 LIMIT 1`, name,
-	).Scan(&m.ID, &m.UserID, &m.Name, &m.CreatedAt)
-	if err == pgx.ErrNoRows {
-		return nil, nil
-	}
-	return &m, err
-}
-
 func (s *Store) GetOrCreateDefaultMailbox(ctx context.Context) (*models.User, *models.Mailbox, error) {
 	// Use a default API key
 	defaultKey := "default-api-key"
@@ -419,22 +388,6 @@ func (s *Store) GetOrCreateDefaultMailbox(ctx context.Context) (*models.User, *m
 	}
 
 	return user, mailbox, nil
-}
-
-func (s *Store) CountEmails(ctx context.Context, mailboxID string) (int, error) {
-	var count int
-	err := s.pool.QueryRow(ctx,
-		`SELECT COUNT(*) FROM emails WHERE mailbox_id = $1`, mailboxID,
-	).Scan(&count)
-	return count, err
-}
-
-func (s *Store) PurgeOldEmails(ctx context.Context, mailboxID string, olderThan time.Duration) (int64, error) {
-	result, err := s.pool.Exec(ctx,
-		`DELETE FROM emails WHERE mailbox_id = $1 AND received_at < $2`,
-		mailboxID, time.Now().Add(-olderThan),
-	)
-	return result.RowsAffected(), err
 }
 
 func (s *Store) CreateAttachment(ctx context.Context, a *models.Attachment) error {
