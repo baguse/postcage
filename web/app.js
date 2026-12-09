@@ -588,6 +588,7 @@ async function setPreviewMode(mode) {
     document.getElementById('mode-html').classList.toggle('active', mode === 'html');
     document.getElementById('mode-text').classList.toggle('active', mode === 'text');
     document.getElementById('mode-raw').classList.toggle('active', mode === 'raw');
+    document.getElementById('mode-inspect').classList.toggle('active', mode === 'inspect');
     document.getElementById('viewport-toggle').classList.toggle('hidden', mode !== 'html');
 
     if (!currentEmail) return;
@@ -627,7 +628,64 @@ ${currentEmail.html_body}
         pre.className = 'email-pre';
         pre.textContent = currentRawEmail;
         bodyContainer.appendChild(pre);
+    } else if (mode === 'inspect') {
+        renderEmailInspect(bodyContainer);
     }
+}
+
+function renderEmailInspect(container) {
+    const html = currentEmail.html_body || '';
+    const hasText = Boolean(currentEmail.text_body && currentEmail.text_body.trim());
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const links = Array.from(doc.querySelectorAll('a'));
+    const imgs = Array.from(doc.querySelectorAll('img'));
+    const scripts = doc.querySelectorAll('script').length;
+    const missingAlt = imgs.filter(img => !img.hasAttribute('alt') || img.getAttribute('alt').trim() === '').length;
+
+    const checks = [
+        { label: 'Plain-text fallback', ok: hasText, detail: hasText ? 'Present' : 'Missing (recommended for deliverability)' },
+        { label: 'HTML payload size', ok: html.length < 102400, detail: formatSize(html.length) + (html.length >= 102400 ? ' (may be clipped by Gmail)' : '') },
+        { label: 'Inline <script> tags', ok: scripts === 0, detail: scripts === 0 ? 'None' : `${scripts} found (stripped by email clients)` },
+        { label: 'Image alt attributes', ok: missingAlt === 0, detail: imgs.length === 0 ? 'No images' : `${imgs.length - missingAlt}/${imgs.length} have alt text` }
+    ];
+
+    const linksHtml = links.length === 0
+        ? '<p style="color:var(--text-muted); font-size:12px;">No links found.</p>'
+        : `<ul class="inspect-list">${links.map(a => {
+            const href = (a.getAttribute('href') || '').trim();
+            const text = (a.textContent || '').trim() || '(no text)';
+            let badgeClass = 'badge-active';
+            let status = 'HTTPS';
+            if (!href || href === '#') {
+                badgeClass = 'badge-fail';
+                status = 'Empty';
+            } else if (href.toLowerCase().startsWith('javascript:')) {
+                badgeClass = 'badge-fail';
+                status = 'Unsafe JS';
+            } else if (href.toLowerCase().startsWith('http://')) {
+                badgeClass = 'badge-paused';
+                status = 'HTTP';
+            } else if (!href.toLowerCase().startsWith('https://')) {
+                badgeClass = 'badge-paused';
+                status = 'Other';
+            }
+            return `<li><span><strong>${escapeHtml(text)}</strong> → ${escapeHtml(href || '(none)')}</span><span class="badge ${badgeClass}">${status}</span></li>`;
+        }).join('')}</ul>`;
+
+    container.innerHTML = `
+        <div class="inspect-panel">
+            <div class="inspect-card">
+                <h4>HTML & Deliverability Checks</h4>
+                <ul class="inspect-list">
+                    ${checks.map(c => `<li><span>${escapeHtml(c.label)}</span><span class="badge ${c.ok ? 'badge-active' : 'badge-fail'}">${escapeHtml(c.detail)}</span></li>`).join('')}
+                </ul>
+            </div>
+            <div class="inspect-card">
+                <h4>Links (${links.length})</h4>
+                ${linksHtml}
+            </div>
+        </div>
+    `;
 }
 
 function setViewport(vp) {
