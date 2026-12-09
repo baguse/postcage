@@ -1,0 +1,153 @@
+# Email Sandbox
+
+A self-hosted local email testing sandbox with **SMTP**, **IMAP**, a modern **Web UI**, **REST API**, **WebSocket live logs**, and **Webhooks** — backed by PostgreSQL.
+
+## Features
+
+- **SMTP Sink (`:1025`):** Accepts emails with `PLAIN` authentication (supports both `username` and `username@domain`), parses HTML, plain text, RFC 2047 encoded headers, and attachments.
+- **IMAP4rev1 + IDLE Server (`:1143`):** Connect desktop email clients like **Mailspring** or **Thunderbird** to browse mailboxes, read messages, search, copy, delete/expunge, and persist `\Seen` / `\Deleted` flags.
+- **Modern Web UI (`:8080`):**
+  - 3-pane master-detail workspace with Light/Dark theme toggle.
+  - **HTML / Plain Text / Raw** inspector with **Desktop / Mobile (375px)** responsive preview.
+  - Real-time inbox auto-refresh, toast alerts, unread tab badge, and browser desktop notifications via WebSocket (`/api/ws`).
+  - Collapsible live SMTP logs drawer.
+  - Full-text search (`/` shortcut), bulk delete, mailbox purge, email forwarding, and attachment downloads.
+- **Webhooks:** Trigger HTTP `POST` callbacks (`email.received`) with optional HMAC-SHA256 signing (`X-Webhook-Signature: sha256=...`) and inspect delivery logs.
+- **Auto-Cleanup (TTL):** Per-user configurable retention (`1h` to `7d`, or `Never`) purged every 5 minutes.
+
+---
+
+## Quick Start (Docker Compose)
+
+1. Copy the example environment file or edit `.env.production`:
+   ```bash
+   cp .env.example .env.production
+   ```
+   Update `POSTGRES_PASSWORD` and the matching password in `DATABASE_URL` inside `.env.production`.
+
+2. Start PostgreSQL and the app:
+   ```bash
+   docker compose --env-file .env.production up -d --build
+   ```
+
+3. Open the Web UI at `http://localhost:8080`, register an account, and start sending emails.
+
+---
+
+## Local Development (Without Docker)
+
+### Prerequisites
+- Go `1.26+`
+- PostgreSQL
+
+### Run the Server
+```bash
+export DATABASE_URL="postgres://admin:secret@localhost:6547/email_sandbox?sslmode=disable"
+go run ./cmd/server
+```
+Database tables and indexes are created automatically on startup.
+
+### Send Sample Test Emails
+[cmd/testmail/main.go](cmd/testmail/main.go) sends 7 sample emails (plain text, HTML, multipart, attachments, RFC 2047 subject) to `localhost:1025` using `baguse` / `1234`:
+```bash
+go run ./cmd/testmail
+```
+
+### Run Automated Tests
+```bash
+go test ./...
+```
+
+---
+
+## Configuration
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | `postgres://admin:secret@localhost:6547/email-ssandbox?sslmode=disable` | PostgreSQL connection string |
+| `HTTP_ADDR` | `:8080` | HTTP server listen address |
+| `SMTP_ADDR` | `0.0.0.0:1025` | SMTP server listen address |
+| `IMAP_ADDR` | `0.0.0.0:1143` | IMAP server listen address |
+| `WEB_DIR` | `web` | Path to static web UI assets |
+| `HTTP_PORT` | `8080` | Host port mapped in `docker-compose.yml` |
+| `SMTP_PORT` | `1025` | Host port mapped in `docker-compose.yml` |
+| `IMAP_PORT` | `1143` | Host port mapped in `docker-compose.yml` |
+| `POSTGRES_USER` | `email_sandbox` | PostgreSQL user (Docker Compose) |
+| `POSTGRES_PASSWORD` | — | PostgreSQL password (Docker Compose) |
+| `POSTGRES_DB` | `email_sandbox` | PostgreSQL database name (Docker Compose) |
+
+---
+
+## SMTP Routing & Sending
+
+Email Sandbox routes incoming mail based on the recipient address:
+
+- **`<username>@<domain>`** → delivered to `<username>`'s `inbox` mailbox.
+- **`<mailbox>.<username>@<domain>`** → delivered to `<username>`'s `<mailbox>` (auto-created if it does not exist).
+
+Example using `swaks`:
+```bash
+swaks --to qa.baguse@localhost \
+      --from app@example.com \
+      --server localhost:1025 \
+      --auth PLAIN \
+      --auth-user baguse \
+      --auth-password 1234 \
+      --header "Subject: Password Reset" \
+      --body "Your verification code is 123456."
+```
+
+---
+
+## Connecting Desktop Email Clients (Mailspring / Thunderbird)
+
+Clients like Mailspring require a domain with a TLD (use `@sandbox.local` or `@localhost.test` instead of `@localhost`). Both IMAP and SMTP authentication accept either `username` or `username@domain`:
+
+- **Email Address:** `<username>@sandbox.local`
+- **IMAP:** Server `localhost`, Port `1143`, Security `None` (no SSL/TLS), Username `<username>@sandbox.local`, Password `<your-password>`
+- **SMTP:** Server `localhost`, Port `1025`, Security `None` (no SSL/TLS), Username `<username>@sandbox.local`, Password `<your-password>`
+
+Quick CLI check with `curl`:
+```bash
+# List mailboxes
+curl -u baguse:1234 "imap://localhost:1143/"
+
+# Fetch the 1st message in INBOX
+curl -u baguse:1234 "imap://localhost:1143/INBOX;MAILINDEX=1"
+```
+
+---
+
+## HTTP API Reference
+
+All `/api/*` endpoints (except `/api/register`, `/api/login`, and `/api/ws`) require the `X-API-Key` header returned by `/api/register` or `/api/login`.
+
+### Public
+- `POST /api/register` — Register a user (`{"username", "password"}`)
+- `POST /api/login` — Authenticate and retrieve `api_key`
+- `GET /api/ws` — WebSocket stream for live `auth` and `email` events
+- `GET /health` — Health check (`{"status": "ok"}`)
+
+### Account & Mailboxes
+- `GET /api/me` — Get current user info & `ttl`
+- `PUT /api/ttl` — Update auto-delete retention (`{"ttl_hours": 24}`)
+- `GET /api/mailboxes` — List mailboxes
+- `POST /api/mailboxes` — Create mailbox (`{"name": "qa"}`)
+- `DELETE /api/mailboxes/{id}` — Delete mailbox and its emails
+- `DELETE /api/mailboxes/{id}/emails` — Purge all emails in a mailbox
+
+### Emails & Search
+- `GET /api/mailboxes/{id}/emails` — List emails in a mailbox
+- `GET /api/emails/{id}` — Get email details and attachments metadata
+- `GET /api/emails/{id}/raw` — Get raw RFC822 message source
+- `DELETE /api/emails/{id}` — Delete an email
+- `POST /api/emails/{id}/forward` — Copy/forward email (`{"to": ["other@localhost"]}`)
+- `GET /api/attachments/{id}` — Download attachment binary
+- `GET /api/search?q=<query>` — Search emails by subject, sender, or body
+
+### Webhooks
+- `GET /api/webhooks` — List webhooks
+- `POST /api/webhooks` — Create webhook (`{"url", "secret", "events"}`)
+- `PUT /api/webhooks/{id}/toggle` — Enable/pause webhook
+- `DELETE /api/webhooks/{id}` — Delete webhook
+- `GET /api/webhooks/{id}/logs` — View recent delivery logs
