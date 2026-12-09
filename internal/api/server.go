@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"mime"
 	"net/http"
 	"net/mail"
 	"path/filepath"
@@ -256,6 +257,7 @@ func (s *Server) getRawEmail(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "message/rfc2822")
 	w.Header().Set("Content-Disposition", "attachment; filename=email.eml")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Write(email.RawEmail)
 }
 
@@ -286,8 +288,13 @@ func (s *Server) getAttachment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	disp := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(att.Filename)})
+	if disp == "" {
+		disp = "attachment"
+	}
 	w.Header().Set("Content-Type", att.MimeType)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+att.Filename+`"`)
+	w.Header().Set("Content-Disposition", disp)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Write(att.Data)
 }
 
