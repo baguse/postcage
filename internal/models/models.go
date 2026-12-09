@@ -55,7 +55,8 @@ type Webhook struct {
 	ID        string    `json:"id" db:"id"`
 	UserID    string    `json:"user_id" db:"user_id"`
 	URL       string    `json:"url" db:"url"`
-	Secret    string    `json:"secret,omitempty" db:"secret"`
+	Secret    string    `json:"-" db:"secret"`
+	HasSecret bool      `json:"has_secret" db:"-"`
 	Events    string    `json:"events" db:"events"`
 	Active    bool      `json:"active" db:"active"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`

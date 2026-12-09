@@ -606,6 +606,7 @@ func (s *Store) CreateWebhook(ctx context.Context, userID, url, secret, events s
 		`INSERT INTO webhooks (user_id, url, secret, events) VALUES ($1, $2, $3, $4) RETURNING id, user_id, url, secret, events, active, created_at`,
 		userID, url, secret, events,
 	).Scan(&w.ID, &w.UserID, &w.URL, &w.Secret, &w.Events, &w.Active, &w.CreatedAt)
+	w.HasSecret = w.Secret != ""
 	return &w, err
 }
 
@@ -624,6 +625,7 @@ func (s *Store) GetWebhooksByUser(ctx context.Context, userID string) ([]models.
 		if err := rows.Scan(&w.ID, &w.UserID, &w.URL, &w.Secret, &w.Events, &w.Active, &w.CreatedAt); err != nil {
 			return nil, err
 		}
+		w.HasSecret = w.Secret != ""
 		webhooks = append(webhooks, w)
 	}
 	return webhooks, nil
@@ -637,6 +639,7 @@ func (s *Store) GetWebhookByID(ctx context.Context, id string) (*models.Webhook,
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
+	w.HasSecret = w.Secret != ""
 	return &w, err
 }
 
@@ -669,6 +672,7 @@ func (s *Store) GetActiveWebhooksByUser(ctx context.Context, userID string) ([]m
 		if err := rows.Scan(&w.ID, &w.UserID, &w.URL, &w.Secret, &w.Events, &w.Active, &w.CreatedAt); err != nil {
 			return nil, err
 		}
+		w.HasSecret = w.Secret != ""
 		webhooks = append(webhooks, w)
 	}
 	return webhooks, nil

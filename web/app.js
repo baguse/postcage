@@ -720,7 +720,7 @@ async function loadWebhooks() {
                     <div class="webhook-meta">
                         <span class="badge ${w.active ? 'badge-active' : 'badge-paused'}">${w.active ? 'Active' : 'Paused'}</span>
                         <span>Event: ${escapeHtml(w.events || 'email.received')}</span>
-                        ${w.secret ? '<span>• Signed (HMAC-SHA256)</span>' : ''}
+                        ${w.has_secret ? '<span>• Signed (HMAC-SHA256)</span>' : ''}
                     </div>
                 </div>
                 <div class="webhook-actions">

@@ -7,12 +7,12 @@ import (
 	"log"
 	"net/http"
 	"net/mail"
-	"net/url"
 	"path/filepath"
 
 	"github.com/email-sandbox/internal/logstream"
 	"github.com/email-sandbox/internal/models"
 	"github.com/email-sandbox/internal/store"
+	"github.com/email-sandbox/internal/webhook"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -525,9 +525,8 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	parsedURL, err := url.ParseRequestURI(req.URL)
-	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
-		jsonError(w, http.StatusBadRequest, "valid http/https url is required")
+	if err := webhook.ValidateURL(req.URL); err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
