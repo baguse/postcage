@@ -1,0 +1,10 @@
+.git
+.gitignore
+.env
+.env.*
+audit/
+*.log
+*.tmp
+docker-compose.yml
+Dockerfile
+.dockerignore
