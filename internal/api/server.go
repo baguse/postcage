@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log"
 	"mime"
 	"net"
@@ -439,6 +440,25 @@ func (s *Server) forwardEmail(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
+	for _, attMeta := range orig.Attachments {
+		att, err := s.store.GetAttachment(r.Context(), attMeta.ID)
+		if err != nil || att == nil {
+			continue
+		}
+		_ = s.store.CreateAttachment(r.Context(), &models.Attachment{
+			EmailID:  fwdEmail.ID,
+			Filename: att.Filename,
+			MimeType: att.MimeType,
+			Size:     att.Size,
+			Data:     att.Data,
+		})
+	}
+
+	if s.broadcaster != nil {
+		s.broadcaster.LogForUser(userID, "email", "Email forwarded", fmt.Sprintf("Subject: %s\nTo: %v", fwdEmail.Subject, req.To))
+	}
+	webhook.NewDispatcher(s.store).Dispatch(userID, *fwdEmail)
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"forwarded": true,
