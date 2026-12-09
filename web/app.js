@@ -8,6 +8,8 @@ let logsExpanded = false;
 let API_KEY = localStorage.getItem('api_key') || '';
 let ws = null;
 let searchTimeout = null;
+let unreadCount = 0;
+let notificationsEnabled = localStorage.getItem('notifications_enabled') === 'true';
 
 // --- Utilities ---
 
@@ -303,6 +305,7 @@ function connectLogs() {
         const entry = JSON.parse(event.data);
         addLogEntry(entry);
         if (entry.type === 'email' && API_KEY) {
+            notifyNewEmail(entry);
             loadMailboxes().catch(console.error);
             if (currentMailbox && !document.getElementById('search-input').value.trim()) {
                 loadEmails().catch(console.error);
@@ -811,9 +814,94 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
+// --- Notifications ---
+
+function updateNotifButton() {
+    const btn = document.getElementById('notif-toggle');
+    if (!btn) return;
+    const supported = 'Notification' in window;
+    const active = supported && Notification.permission === 'granted' && notificationsEnabled;
+    btn.textContent = active ? '🔔' : '🔕';
+    btn.title = !supported
+        ? 'Desktop notifications unsupported'
+        : active
+            ? 'Desktop notifications enabled (click to disable)'
+            : 'Enable desktop notifications';
+}
+
+async function toggleNotifications() {
+    if (!('Notification' in window)) {
+        showToast('Browser notifications are not supported', 'error');
+        return;
+    }
+
+    if (notificationsEnabled && Notification.permission === 'granted') {
+        notificationsEnabled = false;
+        localStorage.setItem('notifications_enabled', 'false');
+        updateNotifButton();
+        showToast('Desktop notifications disabled');
+        return;
+    }
+
+    if (Notification.permission === 'denied') {
+        showToast('Notifications blocked in browser settings', 'error');
+        return;
+    }
+
+    const perm = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+
+    if (perm === 'granted') {
+        notificationsEnabled = true;
+        localStorage.setItem('notifications_enabled', 'true');
+        updateNotifButton();
+        showToast('Desktop notifications enabled');
+    } else {
+        showToast('Notification permission denied', 'error');
+    }
+}
+
+function notifyNewEmail(entry) {
+    let from = '';
+    let subject = '';
+    if (entry.details) {
+        for (const line of entry.details.split('\n')) {
+            if (line.startsWith('From:')) from = line.slice(5).trim();
+            if (line.startsWith('Subject:')) subject = line.slice(8).trim();
+        }
+    }
+
+    showToast(subject ? `New email: ${subject}` : 'New email received');
+
+    if (document.hidden) {
+        unreadCount += 1;
+        document.title = `(${unreadCount}) Email Sandbox`;
+    }
+
+    if (notificationsEnabled && 'Notification' in window && Notification.permission === 'granted') {
+        const n = new Notification(subject || 'New Email Received', {
+            body: from ? `From: ${from}` : entry.message,
+            tag: 'email-sandbox-new'
+        });
+        n.onclick = () => {
+            window.focus();
+            n.close();
+        };
+    }
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && unreadCount > 0) {
+        unreadCount = 0;
+        document.title = 'Email Sandbox';
+    }
+});
+
 // --- Init ---
 
 initTheme();
+updateNotifButton();
 if (API_KEY) {
     showApp();
     if (window.location.hash.startsWith('#email=')) {
