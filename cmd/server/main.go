@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/email-sandbox/internal/api"
@@ -39,7 +42,8 @@ func main() {
 		imapAddr = "0.0.0.0:1143"
 	}
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	// Create store and run migrations
 	s, err := store.New(ctx, connStr)
@@ -56,12 +60,17 @@ func main() {
 	go func() {
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
-		for range ticker.C {
-			count, err := s.PurgeExpiredEmails(context.Background())
-			if err != nil {
-				log.Printf("TTL cleanup error: %v", err)
-			} else if count > 0 {
-				log.Printf("TTL cleanup: deleted %d expired email(s)", count)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				count, err := s.PurgeExpiredEmails(context.Background())
+				if err != nil {
+					log.Printf("TTL cleanup error: %v", err)
+				} else if count > 0 {
+					log.Printf("TTL cleanup: deleted %d expired email(s)", count)
+				}
 			}
 		}
 	}()
@@ -71,49 +80,75 @@ func main() {
 	dispatcher := webhook.NewDispatcher(s)
 
 	// Start SMTP server
-	go func() {
-		backend := smtplib.NewBackend(s, broadcaster, dispatcher)
-		smtpServer := smtp.NewServer(backend)
-		smtpServer.Addr = smtpAddr
-		smtpServer.Domain = "localhost"
-		smtpServer.ReadTimeout = 30 * time.Second
-		smtpServer.WriteTimeout = 30 * time.Second
-		smtpServer.MaxMessageBytes = 1024 * 1024
-		smtpServer.MaxRecipients = 50
-		smtpServer.AllowInsecureAuth = true
+	backend := smtplib.NewBackend(s, broadcaster, dispatcher)
+	smtpServer := smtp.NewServer(backend)
+	smtpServer.Addr = smtpAddr
+	smtpServer.Domain = "localhost"
+	smtpServer.ReadTimeout = 30 * time.Second
+	smtpServer.WriteTimeout = 30 * time.Second
+	smtpServer.MaxMessageBytes = 1024 * 1024
+	smtpServer.MaxRecipients = 50
+	smtpServer.AllowInsecureAuth = true
 
-		ln, err := net.Listen("tcp", smtpAddr)
-		if err != nil {
-			log.Fatalf("Failed to listen on %s: %v", smtpAddr, err)
-		}
-		log.Printf("SMTP server listening on %s", ln.Addr().String())
-		if err := smtpServer.Serve(ln); err != nil {
-			log.Fatalf("SMTP server error: %v", err)
+	smtpLn, err := net.Listen("tcp", smtpAddr)
+	if err != nil {
+		log.Fatalf("Failed to listen on %s: %v", smtpAddr, err)
+	}
+	go func() {
+		log.Printf("SMTP server listening on %s", smtpLn.Addr().String())
+		if err := smtpServer.Serve(smtpLn); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Printf("SMTP server error: %v", err)
 		}
 	}()
 
 	// Start IMAP server
+	imapServer := imaplib.NewServer(s)
+	imapLn, err := net.Listen("tcp", imapAddr)
+	if err != nil {
+		log.Fatalf("Failed to listen on %s: %v", imapAddr, err)
+	}
 	go func() {
-		imapServer := imaplib.NewServer(s)
-		ln, err := net.Listen("tcp", imapAddr)
-		if err != nil {
-			log.Fatalf("Failed to listen on %s: %v", imapAddr, err)
-		}
-		log.Printf("IMAP server listening on %s", ln.Addr().String())
-		if err := imapServer.Serve(ln); err != nil {
-			log.Fatalf("IMAP server error: %v", err)
+		log.Printf("IMAP server listening on %s", imapLn.Addr().String())
+		if err := imapServer.Serve(imapLn); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Printf("IMAP server error: %v", err)
 		}
 	}()
 
-	// Start HTTP server
+	// Start HTTP server with timeouts
 	webDir := os.Getenv("WEB_DIR")
 	if webDir == "" {
 		webDir = "web"
 	}
 	server := api.NewServer(s, webDir, broadcaster)
+	httpServer := &http.Server{
+		Addr:              httpAddr,
+		Handler:           server.Router(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 
-	log.Printf("HTTP server listening on %s", httpAddr)
-	if err := http.ListenAndServe(httpAddr, server.Router()); err != nil {
-		log.Fatalf("HTTP server error: %v", err)
+	go func() {
+		log.Printf("HTTP server listening on %s", httpAddr)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("HTTP server error: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+	log.Println("Shutting down servers...")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		log.Printf("HTTP shutdown error: %v", err)
+	}
+	if err := smtpServer.Close(); err != nil {
+		log.Printf("SMTP shutdown error: %v", err)
+	}
+	if err := imapServer.Close(); err != nil {
+		log.Printf("IMAP shutdown error: %v", err)
 	}
 }
