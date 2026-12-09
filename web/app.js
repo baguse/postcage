@@ -439,25 +439,32 @@ async function loadEmails() {
     renderEmailList(emails, 'No emails in this mailbox');
 }
 
+function isEmailRead(e) {
+    return Array.isArray(e?.flags) && e.flags.includes('\\Seen');
+}
+
 function renderEmailList(emails, emptyText) {
     const list = document.getElementById('emails-list');
     if (!emails || emails.length === 0) {
         list.innerHTML = `<div class="empty-state"><div><h3>${escapeHtml(emptyText)}</h3></div></div>`;
         return;
     }
-    list.innerHTML = emails.map(e => `
-        <div class="email-row ${currentEmail?.id === e.id ? 'active' : ''}" data-id="${escapeHtml(e.id)}" onclick="viewEmail('${escapeHtml(e.id)}')">
+    list.innerHTML = emails.map(e => {
+        const unread = !isEmailRead(e);
+        return `
+        <div class="email-row ${unread ? 'unread' : ''} ${currentEmail?.id === e.id ? 'active' : ''}" data-id="${escapeHtml(e.id)}" onclick="viewEmail('${escapeHtml(e.id)}')">
             <input type="checkbox" class="email-checkbox" value="${escapeHtml(e.id)}"
                    onchange="updateDeleteBtn()" onclick="event.stopPropagation()">
             <div class="email-row-body">
                 <div class="email-row-top">
-                    <span class="email-from">${escapeHtml(e.from)}</span>
+                    <span class="email-from">${unread ? '<span class="unread-dot"></span>' : ''}${escapeHtml(e.from)}</span>
                     <span class="email-time" title="${escapeHtml(new Date(e.received_at).toLocaleString())}">${escapeHtml(formatRelativeTime(e.received_at))}</span>
                 </div>
                 <div class="email-subject">${escapeHtml(e.subject || '(no subject)')}</div>
             </div>
         </div>
-    `).join('');
+    `;
+    }).join('');
 }
 
 async function viewEmail(id) {
@@ -498,6 +505,53 @@ async function viewEmail(id) {
         }
 
         setPreviewMode(currentEmail.html_body ? 'html' : 'text');
+
+        if (!isEmailRead(currentEmail)) {
+            await setEmailRead(currentEmail.id, true);
+            currentEmail.flags = [...(currentEmail.flags || []), '\\Seen'];
+            const row = document.querySelector(`.email-row[data-id="${id}"]`);
+            if (row) {
+                row.classList.remove('unread');
+                row.querySelector('.unread-dot')?.remove();
+            }
+        }
+        updateToggleReadButton();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+function updateToggleReadButton() {
+    const btn = document.getElementById('toggle-read-btn');
+    if (!btn || !currentEmail) return;
+    btn.textContent = isEmailRead(currentEmail) ? 'Mark Unread' : 'Mark Read';
+}
+
+async function setEmailRead(id, read) {
+    const res = await api(`/emails/${id}/read`, {
+        method: 'PUT',
+        body: JSON.stringify({ read })
+    });
+    return res.flags || [];
+}
+
+async function toggleCurrentEmailRead() {
+    if (!currentEmail) return;
+    const nextRead = !isEmailRead(currentEmail);
+    try {
+        currentEmail.flags = await setEmailRead(currentEmail.id, nextRead);
+        updateToggleReadButton();
+        const row = document.querySelector(`.email-row[data-id="${currentEmail.id}"]`);
+        if (row) {
+            row.classList.toggle('unread', !nextRead);
+            if (!nextRead && !row.querySelector('.unread-dot')) {
+                const fromEl = row.querySelector('.email-from');
+                if (fromEl) fromEl.insertAdjacentHTML('afterbegin', '<span class="unread-dot"></span>');
+            } else if (nextRead) {
+                row.querySelector('.unread-dot')?.remove();
+            }
+        }
+        showToast(nextRead ? 'Marked as read' : 'Marked as unread');
     } catch (e) {
         showToast(e.message, 'error');
     }

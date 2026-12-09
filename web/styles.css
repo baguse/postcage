@@ -600,12 +600,27 @@ button, input, select {
 
 .email-subject {
     font-size: 13px;
-    font-weight: 600;
-    color: var(--text-primary);
+    font-weight: 400;
+    color: var(--text-secondary);
     margin-top: 3px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.email-row.unread .email-subject {
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.unread-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-right: 6px;
+    vertical-align: middle;
 }
 
 /* Right Inspector Pane */

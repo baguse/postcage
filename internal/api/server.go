@@ -128,6 +128,7 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/mailboxes/{id}/emails", s.listEmails)
 		r.Get("/emails/{id}", s.getEmail)
+		r.Put("/emails/{id}/read", s.setEmailReadStatus)
 		r.Delete("/emails/{id}", s.deleteEmail)
 		r.Post("/emails/batch-delete", s.batchDeleteEmails)
 		r.Get("/emails/{id}/raw", s.getRawEmail)
@@ -314,6 +315,41 @@ func (s *Server) getRawEmail(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", "attachment; filename=email.eml")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Write(email.RawEmail)
+}
+
+func (s *Server) setEmailReadStatus(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	email, ok := s.verifyEmailOwnership(w, r, id)
+	if !ok {
+		return
+	}
+
+	var req struct {
+		Read bool `json:"read"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+
+	var flags []string
+	for _, f := range email.Flags {
+		if f != `\Seen` {
+			flags = append(flags, f)
+		}
+	}
+	if req.Read {
+		flags = append(flags, `\Seen`)
+	}
+
+	if err := s.store.UpdateEmailFlags(r.Context(), id, flags); err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"id":    id,
+		"flags": flags,
+	})
 }
 
 func (s *Server) deleteEmail(w http.ResponseWriter, r *http.Request) {

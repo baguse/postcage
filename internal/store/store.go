@@ -269,7 +269,7 @@ func (s *Store) GetEmailsByMailbox(ctx context.Context, mailboxID string, limit,
 		offset = 0
 	}
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, mailbox_id, from_addr, to_addrs, cc_addrs, subject, received_at
+		`SELECT id, mailbox_id, from_addr, to_addrs, cc_addrs, subject, COALESCE(flags, '{}'), received_at
 		 FROM emails WHERE mailbox_id = $1 ORDER BY received_at DESC LIMIT $2 OFFSET $3`, mailboxID, limit, offset,
 	)
 	if err != nil {
@@ -281,7 +281,7 @@ func (s *Store) GetEmailsByMailbox(ctx context.Context, mailboxID string, limit,
 	for rows.Next() {
 		var e models.Email
 		var toAddrs, ccAddrs []string
-		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.ReceivedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.Flags, &e.ReceivedAt); err != nil {
 			return nil, err
 		}
 		for _, addr := range toAddrs {
@@ -306,9 +306,9 @@ func (s *Store) GetEmail(ctx context.Context, id string) (*models.Email, error) 
 	var e models.Email
 	var toAddrs, ccAddrs []string
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, mailbox_id, from_addr, to_addrs, cc_addrs, subject, raw_email, html_body, text_body, received_at
+		`SELECT id, mailbox_id, from_addr, to_addrs, cc_addrs, subject, raw_email, html_body, text_body, COALESCE(flags, '{}'), received_at
 		 FROM emails WHERE id = $1`, id,
-	).Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.RawEmail, &e.HTMLBody, &e.TextBody, &e.ReceivedAt)
+	).Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.RawEmail, &e.HTMLBody, &e.TextBody, &e.Flags, &e.ReceivedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
@@ -458,7 +458,7 @@ func (s *Store) GetAttachment(ctx context.Context, id string) (*models.Attachmen
 
 func (s *Store) SearchEmails(ctx context.Context, userID, query string) ([]models.Email, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT e.id, e.mailbox_id, e.from_addr, e.to_addrs, e.cc_addrs, e.subject, e.received_at
+		`SELECT e.id, e.mailbox_id, e.from_addr, e.to_addrs, e.cc_addrs, e.subject, COALESCE(e.flags, '{}'), e.received_at
 		 FROM emails e
 		 JOIN mailboxes m ON e.mailbox_id = m.id
 		 WHERE m.user_id = $1
@@ -479,7 +479,7 @@ func (s *Store) SearchEmails(ctx context.Context, userID, query string) ([]model
 	for rows.Next() {
 		var e models.Email
 		var toAddrs, ccAddrs []string
-		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.ReceivedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.MailboxID, &e.FromAddr, &toAddrs, &ccAddrs, &e.Subject, &e.Flags, &e.ReceivedAt); err != nil {
 			return nil, err
 		}
 		for _, addr := range toAddrs {
