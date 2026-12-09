@@ -796,6 +796,7 @@ async function loadWebhooks() {
                     </div>
                 </div>
                 <div class="webhook-actions">
+                    <button type="button" class="btn btn-sm btn-ghost" onclick="testWebhook('${escapeHtml(w.id)}')">Test</button>
                     <button type="button" class="btn btn-sm btn-ghost" onclick="toggleWebhook('${escapeHtml(w.id)}')">${w.active ? 'Pause' : 'Enable'}</button>
                     <button type="button" class="btn btn-sm btn-ghost" onclick="viewWebhookLogs('${escapeHtml(w.id)}')">Logs</button>
                     <button type="button" class="btn btn-sm btn-danger" onclick="deleteWebhook('${escapeHtml(w.id)}')">Delete</button>
@@ -826,6 +827,19 @@ async function submitCreateWebhook() {
         closeDialog('webhook-modal');
         showToast('Webhook created');
         await loadWebhooks();
+    } catch (e) {
+        showToast(e.message, 'error');
+    }
+}
+
+async function testWebhook(id) {
+    try {
+        const res = await api(`/webhooks/${id}/test`, { method: 'POST' });
+        if (res.success) {
+            showToast(`Test webhook succeeded (HTTP ${res.status_code})`);
+        } else {
+            showToast(`Test webhook failed (HTTP ${res.status_code || 'ERR'}): ${res.response || ''}`, 'error');
+        }
     } catch (e) {
         showToast(e.message, 'error');
     }

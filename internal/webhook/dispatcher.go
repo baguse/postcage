@@ -208,3 +208,38 @@ func (d *Dispatcher) trigger(w models.Webhook, emailID string, payload map[strin
 		log.Printf("Failed to save webhook log: %v", logErr)
 	}
 }
+
+func (d *Dispatcher) SendTest(w models.Webhook) (int, string, bool) {
+	payload := map[string]interface{}{
+		"event":      "webhook.test",
+		"webhook_id": w.ID,
+		"message":    "Test webhook from Email Sandbox",
+		"sent_at":    time.Now().UTC(),
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return 0, err.Error(), false
+	}
+
+	req, err := http.NewRequest("POST", w.URL, bytes.NewReader(body))
+	if err != nil {
+		return 0, err.Error(), false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Webhook-Event", "webhook.test")
+	req.Header.Set("X-Webhook-ID", w.ID)
+	if w.Secret != "" {
+		mac := hmac.New(sha256.New, []byte(w.Secret))
+		mac.Write(body)
+		req.Header.Set("X-Webhook-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	}
+
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return 0, err.Error(), false
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	return resp.StatusCode, string(respBody), resp.StatusCode >= 200 && resp.StatusCode < 300
+}

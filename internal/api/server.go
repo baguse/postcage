@@ -72,10 +72,16 @@ type Server struct {
 	store       *store.Store
 	webDir      string
 	broadcaster *logstream.Broadcaster
+	dispatcher  *webhook.Dispatcher
 }
 
 func NewServer(s *store.Store, webDir string, broadcaster *logstream.Broadcaster) *Server {
-	return &Server{store: s, webDir: webDir, broadcaster: broadcaster}
+	return &Server{
+		store:       s,
+		webDir:      webDir,
+		broadcaster: broadcaster,
+		dispatcher:  webhook.NewDispatcher(s),
+	}
 }
 
 func (s *Server) Router() http.Handler {
@@ -140,6 +146,7 @@ func (s *Server) Router() http.Handler {
 		r.Post("/webhooks", s.createWebhook)
 		r.Delete("/webhooks/{id}", s.deleteWebhook)
 		r.Put("/webhooks/{id}/toggle", s.toggleWebhook)
+		r.Post("/webhooks/{id}/test", s.testWebhook)
 		r.Get("/webhooks/{id}/logs", s.getWebhookLogs)
 	})
 
@@ -523,7 +530,7 @@ func (s *Server) forwardEmail(w http.ResponseWriter, r *http.Request) {
 	if s.broadcaster != nil {
 		s.broadcaster.LogForUser(userID, "email", "Email forwarded", fmt.Sprintf("Subject: %s\nTo: %v", fwdEmail.Subject, req.To))
 	}
-	webhook.NewDispatcher(s.store).Dispatch(userID, *fwdEmail)
+	s.dispatcher.Dispatch(userID, *fwdEmail)
 
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"forwarded": true,
@@ -741,6 +748,32 @@ func (s *Server) toggleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	wh.Active = !wh.Active
 	jsonResponse(w, http.StatusOK, wh)
+}
+
+func (s *Server) testWebhook(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	id := chi.URLParam(r, "id")
+
+	wh, err := s.store.GetWebhookByID(r.Context(), id)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if wh == nil {
+		jsonError(w, http.StatusNotFound, "webhook not found")
+		return
+	}
+	if wh.UserID != userID {
+		jsonError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	statusCode, respBody, ok := s.dispatcher.SendTest(*wh)
+	jsonResponse(w, http.StatusOK, map[string]interface{}{
+		"status_code": statusCode,
+		"success":     ok,
+		"response":    respBody,
+	})
 }
 
 func (s *Server) getWebhookLogs(w http.ResponseWriter, r *http.Request) {
