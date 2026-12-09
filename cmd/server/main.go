@@ -21,7 +21,7 @@ import (
 func main() {
 	connStr := os.Getenv("DATABASE_URL")
 	if connStr == "" {
-		connStr = "postgres://admin:secret@localhost:6547/email-ssandbox?sslmode=disable"
+		connStr = "postgres://admin:secret@localhost:6547/email_sandbox?sslmode=disable"
 	}
 
 	httpAddr := os.Getenv("HTTP_ADDR")

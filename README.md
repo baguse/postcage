@@ -64,7 +64,7 @@ go test ./...
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | `postgres://admin:secret@localhost:6547/email-ssandbox?sslmode=disable` | PostgreSQL connection string |
+| `DATABASE_URL` | `postgres://admin:secret@localhost:6547/email_sandbox?sslmode=disable` | PostgreSQL connection string |
 | `HTTP_ADDR` | `:8080` | HTTP server listen address |
 | `SMTP_ADDR` | `0.0.0.0:1025` | SMTP server listen address |
 | `IMAP_ADDR` | `0.0.0.0:1143` | IMAP server listen address |
