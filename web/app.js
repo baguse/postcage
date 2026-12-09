@@ -635,11 +635,12 @@ async function deleteSelected() {
     const ok = await confirmDialog('Delete Selected', `Delete ${ids.length} selected email(s)?`);
     if (!ok) return;
     try {
-        for (const id of ids) {
-            await api(`/emails/${id}`, { method: 'DELETE' });
-            if (currentEmail?.id === id) closeEmailInspector();
-        }
-        showToast(`Deleted ${ids.length} email(s)`);
+        const res = await api('/emails/batch-delete', {
+            method: 'POST',
+            body: JSON.stringify({ ids })
+        });
+        if (currentEmail && ids.includes(currentEmail.id)) closeEmailInspector();
+        showToast(`Deleted ${res.deleted} email(s)`);
         await loadEmails();
     } catch (e) {
         showToast(e.message, 'error');

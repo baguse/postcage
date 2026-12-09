@@ -129,6 +129,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/mailboxes/{id}/emails", s.listEmails)
 		r.Get("/emails/{id}", s.getEmail)
 		r.Delete("/emails/{id}", s.deleteEmail)
+		r.Post("/emails/batch-delete", s.batchDeleteEmails)
 		r.Get("/emails/{id}/raw", s.getRawEmail)
 		r.Get("/attachments/{id}", s.getAttachment)
 		r.Get("/search", s.searchEmails)
@@ -325,6 +326,31 @@ func (s *Server) deleteEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, http.StatusOK, map[string]string{"deleted": id})
+}
+
+func (s *Server) batchDeleteEmails(w http.ResponseWriter, r *http.Request) {
+	userID := r.Header.Get("X-User-ID")
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if len(req.IDs) == 0 {
+		jsonError(w, http.StatusBadRequest, "ids required")
+		return
+	}
+	if len(req.IDs) > 500 {
+		jsonError(w, http.StatusBadRequest, "maximum 500 ids per batch")
+		return
+	}
+	deleted, err := s.store.DeleteEmailsBatch(r.Context(), userID, req.IDs)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, map[string]int64{"deleted": deleted})
 }
 
 func (s *Server) getAttachment(w http.ResponseWriter, r *http.Request) {

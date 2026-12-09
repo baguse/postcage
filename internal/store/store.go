@@ -342,6 +342,18 @@ func (s *Store) DeleteEmail(ctx context.Context, id string) error {
 	return err
 }
 
+func (s *Store) DeleteEmailsBatch(ctx context.Context, userID string, ids []string) (int64, error) {
+	result, err := s.pool.Exec(ctx,
+		`DELETE FROM emails e
+		 USING mailboxes m
+		 WHERE e.mailbox_id = m.id
+		   AND m.user_id = $1
+		   AND e.id = ANY($2::uuid[])`,
+		userID, ids,
+	)
+	return result.RowsAffected(), err
+}
+
 func (s *Store) DeleteAllEmailsInMailbox(ctx context.Context, mailboxID string) (int64, error) {
 	result, err := s.pool.Exec(ctx, `DELETE FROM emails WHERE mailbox_id = $1`, mailboxID)
 	return result.RowsAffected(), err
