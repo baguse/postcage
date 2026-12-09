@@ -156,8 +156,52 @@ func (s *Server) createMailbox(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusCreated, mailbox)
 }
 
+func (s *Server) verifyMailboxOwnership(w http.ResponseWriter, r *http.Request, mailboxID string) bool {
+	userID := r.Header.Get("X-User-ID")
+	mb, err := s.store.GetMailbox(r.Context(), mailboxID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return false
+	}
+	if mb == nil {
+		jsonError(w, http.StatusNotFound, "mailbox not found")
+		return false
+	}
+	if mb.UserID != userID {
+		jsonError(w, http.StatusForbidden, "forbidden")
+		return false
+	}
+	return true
+}
+
+func (s *Server) verifyEmailOwnership(w http.ResponseWriter, r *http.Request, emailID string) (*models.Email, bool) {
+	userID := r.Header.Get("X-User-ID")
+	email, err := s.store.GetEmail(r.Context(), emailID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return nil, false
+	}
+	if email == nil {
+		jsonError(w, http.StatusNotFound, "email not found")
+		return nil, false
+	}
+	mb, err := s.store.GetMailbox(r.Context(), email.MailboxID)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, err.Error())
+		return nil, false
+	}
+	if mb == nil || mb.UserID != userID {
+		jsonError(w, http.StatusForbidden, "forbidden")
+		return nil, false
+	}
+	return email, true
+}
+
 func (s *Server) deleteMailbox(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if !s.verifyMailboxOwnership(w, r, id) {
+		return
+	}
 	if err := s.store.DeleteMailbox(r.Context(), id); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -167,6 +211,9 @@ func (s *Server) deleteMailbox(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteAllEmails(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if !s.verifyMailboxOwnership(w, r, id) {
+		return
+	}
 	count, err := s.store.DeleteAllEmailsInMailbox(r.Context(), id)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
@@ -180,6 +227,9 @@ func (s *Server) deleteAllEmails(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listEmails(w http.ResponseWriter, r *http.Request) {
 	mailboxID := chi.URLParam(r, "id")
+	if !s.verifyMailboxOwnership(w, r, mailboxID) {
+		return
+	}
 	emails, err := s.store.GetEmailsByMailbox(r.Context(), mailboxID)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
@@ -190,13 +240,8 @@ func (s *Server) listEmails(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getEmail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	email, err := s.store.GetEmail(r.Context(), id)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if email == nil {
-		jsonError(w, http.StatusNotFound, "email not found")
+	email, ok := s.verifyEmailOwnership(w, r, id)
+	if !ok {
 		return
 	}
 	jsonResponse(w, http.StatusOK, email)
@@ -204,13 +249,8 @@ func (s *Server) getEmail(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getRawEmail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	email, err := s.store.GetEmail(r.Context(), id)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if email == nil {
-		jsonError(w, http.StatusNotFound, "email not found")
+	email, ok := s.verifyEmailOwnership(w, r, id)
+	if !ok {
 		return
 	}
 
@@ -221,6 +261,9 @@ func (s *Server) getRawEmail(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteEmail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if _, ok := s.verifyEmailOwnership(w, r, id); !ok {
+		return
+	}
 	if err := s.store.DeleteEmail(r.Context(), id); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -237,6 +280,9 @@ func (s *Server) getAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	if att == nil {
 		jsonError(w, http.StatusNotFound, "attachment not found")
+		return
+	}
+	if _, ok := s.verifyEmailOwnership(w, r, att.EmailID); !ok {
 		return
 	}
 
@@ -280,10 +326,9 @@ func (s *Server) forwardEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get the original email
-	orig, err := s.store.GetEmail(r.Context(), id)
-	if err != nil || orig == nil {
-		jsonError(w, http.StatusNotFound, "email not found")
+	// Verify ownership of the original email
+	orig, ok := s.verifyEmailOwnership(w, r, id)
+	if !ok {
 		return
 	}
 
