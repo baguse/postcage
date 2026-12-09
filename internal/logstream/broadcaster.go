@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -15,25 +16,41 @@ type LogEntry struct {
 	Type      string    `json:"type"`
 	Message   string    `json:"message"`
 	Details   string    `json:"details,omitempty"`
+	UserID    string    `json:"-"`
+}
+
+type clientRegistration struct {
+	conn   *websocket.Conn
+	userID string
 }
 
 type Broadcaster struct {
-	clients    map[*websocket.Conn]bool
+	clients    map[*websocket.Conn]string
 	broadcast  chan LogEntry
-	register   chan *websocket.Conn
+	register   chan clientRegistration
 	unregister chan *websocket.Conn
 	mu         sync.RWMutex
 }
 
 var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
+	CheckOrigin: func(r *http.Request) bool {
+		origin := r.Header.Get("Origin")
+		if origin == "" {
+			return true
+		}
+		u, err := url.Parse(origin)
+		if err != nil {
+			return false
+		}
+		return u.Host == r.Host
+	},
 }
 
 func NewBroadcaster() *Broadcaster {
 	b := &Broadcaster{
-		clients:    make(map[*websocket.Conn]bool),
+		clients:    make(map[*websocket.Conn]string),
 		broadcast:  make(chan LogEntry, 100),
-		register:   make(chan *websocket.Conn),
+		register:   make(chan clientRegistration),
 		unregister: make(chan *websocket.Conn),
 	}
 	go b.run()
@@ -43,9 +60,9 @@ func NewBroadcaster() *Broadcaster {
 func (b *Broadcaster) run() {
 	for {
 		select {
-		case client := <-b.register:
+		case reg := <-b.register:
 			b.mu.Lock()
-			b.clients[client] = true
+			b.clients[reg.conn] = reg.userID
 			b.mu.Unlock()
 
 		case client := <-b.unregister:
@@ -57,25 +74,43 @@ func (b *Broadcaster) run() {
 			b.mu.Unlock()
 
 		case entry := <-b.broadcast:
-			b.mu.RLock()
 			data, _ := json.Marshal(entry)
-			for client := range b.clients {
+			var failed []*websocket.Conn
+
+			b.mu.RLock()
+			for client, clientUserID := range b.clients {
+				if entry.UserID != "" && clientUserID != entry.UserID {
+					continue
+				}
 				if err := client.WriteMessage(websocket.TextMessage, data); err != nil {
-					client.Close()
-					delete(b.clients, client)
+					failed = append(failed, client)
 				}
 			}
 			b.mu.RUnlock()
+
+			if len(failed) > 0 {
+				b.mu.Lock()
+				for _, client := range failed {
+					client.Close()
+					delete(b.clients, client)
+				}
+				b.mu.Unlock()
+			}
 		}
 	}
 }
 
 func (b *Broadcaster) Log(msgType, message, details string) {
+	b.LogForUser("", msgType, message, details)
+}
+
+func (b *Broadcaster) LogForUser(userID, msgType, message, details string) {
 	entry := LogEntry{
 		Timestamp: time.Now(),
 		Type:      msgType,
 		Message:   message,
 		Details:   details,
+		UserID:    userID,
 	}
 	select {
 	case b.broadcast <- entry:
@@ -84,14 +119,14 @@ func (b *Broadcaster) Log(msgType, message, details string) {
 	}
 }
 
-func (b *Broadcaster) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
+func (b *Broadcaster) HandleWebSocket(w http.ResponseWriter, r *http.Request, userID string) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("WebSocket upgrade error: %v", err)
 		return
 	}
 
-	b.register <- conn
+	b.register <- clientRegistration{conn: conn, userID: userID}
 
 	// Keep connection alive and handle disconnects
 	go func() {

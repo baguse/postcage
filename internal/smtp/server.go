@@ -65,7 +65,7 @@ func (s *Session) AuthPlain(username, password string) error {
 	s.user = user
 	log.Printf("SMTP Auth: %s (user_id=%s)", user.Username, user.ID)
 	if s.broadcaster != nil {
-		s.broadcaster.Log("auth", fmt.Sprintf("User authenticated: %s", user.Username), "")
+		s.broadcaster.LogForUser(user.ID, "auth", fmt.Sprintf("User authenticated: %s", user.Username), "")
 	}
 	return nil
 }
@@ -244,7 +244,7 @@ func (s *Session) Data(r io.Reader) error {
 		if len(parsed.Attachments) > 0 {
 			details += fmt.Sprintf("\nAttachments: %d file(s)", len(parsed.Attachments))
 		}
-		s.broadcaster.Log("email", fmt.Sprintf("Email received from %s", username), details)
+		s.broadcaster.LogForUser(mailbox.UserID, "email", fmt.Sprintf("Email received from %s", username), details)
 	}
 
 	if s.dispatcher != nil && mailbox.UserID != "" {

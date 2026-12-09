@@ -40,7 +40,7 @@ func (s *Server) Router() http.Handler {
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key"},
 		ExposedHeaders:   []string{"Link"},
-		AllowCredentials: true,
+		AllowCredentials: false,
 		MaxAge:           300,
 	}))
 
@@ -308,7 +308,24 @@ func (s *Server) searchEmails(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
-	s.broadcaster.HandleWebSocket(w, r)
+	apiKey := r.URL.Query().Get("api_key")
+	if apiKey == "" {
+		apiKey = r.Header.Get("X-API-Key")
+	}
+	if apiKey == "" {
+		jsonError(w, http.StatusUnauthorized, "missing api_key")
+		return
+	}
+	user, err := s.store.GetUserByAPIKey(r.Context(), apiKey)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if user == nil {
+		jsonError(w, http.StatusUnauthorized, "invalid API key")
+		return
+	}
+	s.broadcaster.HandleWebSocket(w, r, user.ID)
 }
 
 func (s *Server) forwardEmail(w http.ResponseWriter, r *http.Request) {

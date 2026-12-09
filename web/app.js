@@ -294,7 +294,7 @@ function connectLogs() {
         return;
     }
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${protocol}//${location.host}/api/ws`);
+    ws = new WebSocket(`${protocol}//${location.host}/api/ws?api_key=${encodeURIComponent(API_KEY)}`);
 
     ws.onopen = () => {
         document.getElementById('log-dot').className = 'status-dot connected';
