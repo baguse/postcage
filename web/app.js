@@ -249,6 +249,18 @@ function copySMTPAddress() {
     });
 }
 
+function copyAPIKey() {
+    if (!API_KEY) {
+        showToast('No API key found', 'error');
+        return;
+    }
+    navigator.clipboard?.writeText(API_KEY).then(() => {
+        showToast('API key copied to clipboard');
+    }).catch(() => {
+        showToast(`API Key: ${API_KEY}`);
+    });
+}
+
 async function sendTestEmail() {
     try {
         await api('/test-email', {

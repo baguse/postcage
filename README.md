@@ -14,6 +14,7 @@ A self-hosted local email testing sandbox with **SMTP**, **IMAP**, a modern **We
   - Collapsible live SMTP logs drawer and one-click **✉️ Test Email** sender.
   - Full-text search (`/` shortcut), **Load More** pagination, batch delete, mailbox purge, email forwarding (with attachments), and attachment downloads.
 - **Webhooks:** Trigger HTTP `POST` callbacks (`email.received`) via a bounded worker pool with retry backoff, optional HMAC-SHA256 signing (`X-Webhook-Signature: sha256=...`), SSRF protection, a **Test** button, and delivery logs.
+- **MCP Server (AI Agent Integration):** Built-in Model Context Protocol server over **Streamable HTTP** (`/mcp`) and **`stdio`** (`postcage mcp`) so AI coding agents can list, search, wait for, and read emails + extracted links directly during testing.
 - **Auto-Cleanup (TTL):** Per-user configurable retention (`1h` to `7d`, or `Never`) purged every 5 minutes.
 
 ---
@@ -212,6 +213,44 @@ All `/api/*` endpoints (except `/api/register`, `/api/login`, and `/api/ws`) req
 - `POST /api/webhooks/{id}/test` — Send a test `webhook.test` payload
 - `DELETE /api/webhooks/{id}` — Delete webhook
 - `GET /api/webhooks/{id}/logs` — View recent delivery logs
+
+---
+
+## MCP Server (AI Agent Integration)
+
+Postcage exposes an MCP server with the following tools:
+- `list_mailboxes`, `list_emails`, `get_email` (with `mark_read` and automatic URL extraction), `wait_for_email`, `search_emails`, `delete_email`, `purge_mailbox`.
+
+### Option 1: Streamable HTTP (`/mcp`)
+Works out of the box with Docker, `.deb`, `.rpm`, and local runs:
+```json
+{
+  "mcpServers": {
+    "postcage": {
+      "url": "http://localhost:8080/mcp",
+      "headers": {
+        "X-API-Key": "<your-api-key>"
+      }
+    }
+  }
+}
+```
+
+### Option 2: `stdio` (`postcage mcp`)
+```json
+{
+  "mcpServers": {
+    "postcage": {
+      "command": "postcage",
+      "args": ["mcp"],
+      "env": {
+        "POSTCAGE_API_KEY": "<your-api-key>",
+        "DATABASE_URL": "sqlite://data/postcage.db"
+      }
+    }
+  }
+}
+```
 
 ---
 

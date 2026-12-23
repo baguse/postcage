@@ -13,10 +13,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/postcage/internal/logstream"
+	"github.com/postcage/internal/mcpserver"
 	"github.com/postcage/internal/models"
 	"github.com/postcage/internal/store"
 	"github.com/postcage/internal/webhook"
@@ -156,6 +158,14 @@ func (s *Server) Router() http.Handler {
 		jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
+	// MCP Streamable HTTP endpoint (authenticated via X-API-Key or Authorization: Bearer)
+	mcpHandler := mcpserver.NewHTTPHandler(s.store)
+	r.Group(func(r chi.Router) {
+		r.Use(APIKeyAuth(s.store))
+		r.Handle("/mcp", mcpHandler)
+		r.Handle("/mcp/*", mcpHandler)
+	})
+
 	return r
 }
 
@@ -163,6 +173,11 @@ func APIKeyAuth(s store.Store) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			apiKey := r.Header.Get("X-API-Key")
+			if apiKey == "" {
+				if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+					apiKey = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+				}
+			}
 			if apiKey == "" {
 				jsonError(w, http.StatusUnauthorized, "missing X-API-Key header")
 				return

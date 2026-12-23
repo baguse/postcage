@@ -15,11 +15,14 @@ import (
 	"github.com/postcage/internal/api"
 	imaplib "github.com/postcage/internal/imap"
 	"github.com/postcage/internal/logstream"
+	"github.com/postcage/internal/mcpserver"
+	"github.com/postcage/internal/models"
 	smtplib "github.com/postcage/internal/smtp"
 	"github.com/postcage/internal/store"
 	"github.com/postcage/internal/webhook"
 	"github.com/emersion/go-smtp"
 	_ "github.com/lib/pq"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func main() {
@@ -58,6 +61,11 @@ func main() {
 
 	if err := s.Migrate(ctx); err != nil {
 		log.Fatalf("Failed to run migrations: %v", err)
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		runMCPStdio(ctx, s)
+		return
 	}
 
 	// Background cleanup goroutine
@@ -146,7 +154,7 @@ func main() {
 		Handler:           server.Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		WriteTimeout:      90 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 
@@ -178,5 +186,26 @@ func main() {
 	}
 	if err := imapServer.Close(); err != nil {
 		log.Printf("IMAP shutdown error: %v", err)
+	}
+}
+
+func runMCPStdio(ctx context.Context, s store.Store) {
+	var user *models.User
+	var err error
+	if apiKey := os.Getenv("POSTCAGE_API_KEY"); apiKey != "" {
+		user, err = s.GetUserByAPIKey(ctx, apiKey)
+	} else if username := os.Getenv("POSTCAGE_USER"); username != "" {
+		user, err = s.GetUserByUsername(ctx, username)
+	} else {
+		log.Fatal("Set POSTCAGE_API_KEY or POSTCAGE_USER when running 'postcage mcp'")
+	}
+	if err != nil {
+		log.Fatalf("Failed to load MCP user: %v", err)
+	}
+	if user == nil {
+		log.Fatal("MCP user not found")
+	}
+	if err := mcpserver.NewServer(s, user.ID).Run(ctx, &mcp.StdioTransport{}); err != nil {
+		log.Fatalf("MCP server error: %v", err)
 	}
 }
