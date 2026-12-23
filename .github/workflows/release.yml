@@ -1,0 +1,91 @@
+name: Release & Packages
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests & vet
+        run: |
+          go test -v ./...
+          go vet ./...
+
+  packages:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install rpmbuild
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+
+      - name: Determine version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.1.0.$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build .deb packages (amd64, arm64)
+        run: |
+          ./packaging/deb/build-deb.sh "${{ steps.ver.outputs.version }}" amd64
+          ./packaging/deb/build-deb.sh "${{ steps.ver.outputs.version }}" arm64
+
+      - name: Build .rpm packages (x86_64, aarch64)
+        run: |
+          ./packaging/rpm/build-rpm.sh "${{ steps.ver.outputs.version }}" amd64
+          ./packaging/rpm/build-rpm.sh "${{ steps.ver.outputs.version }}" arm64
+
+      - name: Build Linux tarballs (with OpenRC & runit scripts)
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          for ARCH in amd64 arm64; do
+            STAGE="$(mktemp -d)"
+            PKG="email-sandbox_${VER}_linux_${ARCH}"
+            mkdir -p "${STAGE}/${PKG}"
+            CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${STAGE}/${PKG}/email-sandbox" ./cmd/server/
+            cp -r web "${STAGE}/${PKG}/web"
+            mkdir -p "${STAGE}/${PKG}/packaging"
+            cp -r packaging/openrc packaging/runit "${STAGE}/${PKG}/packaging/"
+            cp packaging/deb/email-sandbox.env "${STAGE}/${PKG}/email-sandbox.env"
+            tar -C "${STAGE}" -czf "dist/${PKG}.tar.gz" "${PKG}"
+            rm -rf "${STAGE}"
+          done
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: email-sandbox-packages
+          path: dist/*
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
