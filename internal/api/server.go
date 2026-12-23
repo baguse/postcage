@@ -105,6 +105,7 @@ func (s *Server) Router() http.Handler {
 	if s.webDir != "" {
 		fs := http.FileServer(http.Dir(s.webDir))
 		r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-cache")
 			// Serve index.html for root path
 			if r.URL.Path == "/" {
 				http.ServeFile(w, r, filepath.Join(s.webDir, "index.html"))
