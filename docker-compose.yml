@@ -7,7 +7,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-email_sandbox} -d $${POSTGRES_DB:-email_sandbox}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postcage} -d $${POSTGRES_DB:-postcage}"]
       interval: 10s
       timeout: 5s
       retries: 5

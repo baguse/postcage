@@ -35,12 +35,12 @@ mkdir -p "${TOP_DIR}"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 echo "Building Go binary (${GO_ARCH})..."
 (
     cd "${REPO_ROOT}"
-    CGO_ENABLED=0 GOOS=linux GOARCH="${GO_ARCH}" go build -trimpath -ldflags="-s -w" -o "${TOP_DIR}/SOURCES/email-sandbox" ./cmd/server/
+    CGO_ENABLED=0 GOOS=linux GOARCH="${GO_ARCH}" go build -trimpath -ldflags="-s -w" -o "${TOP_DIR}/SOURCES/postcage" ./cmd/server/
 )
 
 cp -r "${REPO_ROOT}/web" "${TOP_DIR}/SOURCES/web"
-cp "${REPO_ROOT}/packaging/deb/email-sandbox.env" "${TOP_DIR}/SOURCES/email-sandbox.env"
-cp "${REPO_ROOT}/packaging/deb/email-sandbox.service" "${TOP_DIR}/SOURCES/email-sandbox.service"
+cp "${REPO_ROOT}/packaging/deb/postcage.env" "${TOP_DIR}/SOURCES/postcage.env"
+cp "${REPO_ROOT}/packaging/deb/postcage.service" "${TOP_DIR}/SOURCES/postcage.service"
 
 rpmbuild -bb \
     --target "${RPM_ARCH}" \
@@ -48,7 +48,7 @@ rpmbuild -bb \
     --define "_version ${VERSION}" \
     --define "_unitdir /usr/lib/systemd/system" \
     --define "_sharedstatedir /var/lib" \
-    "${SCRIPT_DIR}/email-sandbox.spec"
+    "${SCRIPT_DIR}/postcage.spec"
 
 RPM_FILE="$(find "${TOP_DIR}/RPMS" -name '*.rpm' | head -n 1)"
 cp "${RPM_FILE}" "${OUT_DIR}/"

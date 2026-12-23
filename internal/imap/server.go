@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/email-sandbox/internal/mailparser"
-	"github.com/email-sandbox/internal/models"
-	"github.com/email-sandbox/internal/store"
+	"github.com/postcage/internal/mailparser"
+	"github.com/postcage/internal/models"
+	"github.com/postcage/internal/store"
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-message/textproto"

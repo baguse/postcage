@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/email-sandbox/internal/models"
-	"github.com/email-sandbox/internal/store"
+	"github.com/postcage/internal/models"
+	"github.com/postcage/internal/store"
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 	"golang.org/x/crypto/bcrypt"

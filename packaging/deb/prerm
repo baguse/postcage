@@ -2,8 +2,8 @@
 set -e
 
 if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then
-    systemctl stop email-sandbox.service >/dev/null 2>&1 || true
-    systemctl disable email-sandbox.service >/dev/null 2>&1 || true
+    systemctl stop postcage.service >/dev/null 2>&1 || true
+    systemctl disable postcage.service >/dev/null 2>&1 || true
 fi
 
 exit 0

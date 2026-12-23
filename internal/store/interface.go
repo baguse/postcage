@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/email-sandbox/internal/models"
+	"github.com/postcage/internal/models"
 )
 
 type Store interface {

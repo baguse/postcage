@@ -4,34 +4,34 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-echo "Building email-sandbox..."
+echo "Building postcage..."
 (
     cd "${REPO_ROOT}"
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/bin/email-sandbox ./cmd/server/
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/bin/postcage ./cmd/server/
 )
-chmod 0755 /usr/bin/email-sandbox
+chmod 0755 /usr/bin/postcage
 
-if ! getent group email-sandbox >/dev/null 2>&1; then
-    addgroup -S email-sandbox
+if ! getent group postcage >/dev/null 2>&1; then
+    addgroup -S postcage
 fi
-if ! getent passwd email-sandbox >/dev/null 2>&1; then
-    adduser -S -D -H -s /sbin/nologin -G email-sandbox email-sandbox
-fi
-
-mkdir -p /usr/share/email-sandbox /etc/email-sandbox /var/lib/email-sandbox /var/log/email-sandbox
-rm -rf /usr/share/email-sandbox/web
-cp -r "${REPO_ROOT}/web" /usr/share/email-sandbox/web
-
-if [ ! -f /etc/email-sandbox/email-sandbox.env ]; then
-    cp "${REPO_ROOT}/packaging/deb/email-sandbox.env" /etc/email-sandbox/email-sandbox.env
-    chmod 0644 /etc/email-sandbox/email-sandbox.env
+if ! getent passwd postcage >/dev/null 2>&1; then
+    adduser -S -D -H -s /sbin/nologin -G postcage postcage
 fi
 
-chown -R email-sandbox:email-sandbox /var/lib/email-sandbox /var/log/email-sandbox
-chmod 0750 /var/lib/email-sandbox /var/log/email-sandbox
+mkdir -p /usr/share/postcage /etc/postcage /var/lib/postcage /var/log/postcage
+rm -rf /usr/share/postcage/web
+cp -r "${REPO_ROOT}/web" /usr/share/postcage/web
 
-install -m 0755 "${SCRIPT_DIR}/email-sandbox.initd" /etc/init.d/email-sandbox
+if [ ! -f /etc/postcage/postcage.env ]; then
+    cp "${REPO_ROOT}/packaging/deb/postcage.env" /etc/postcage/postcage.env
+    chmod 0644 /etc/postcage/postcage.env
+fi
+
+chown -R postcage:postcage /var/lib/postcage /var/log/postcage
+chmod 0750 /var/lib/postcage /var/log/postcage
+
+install -m 0755 "${SCRIPT_DIR}/postcage.initd" /etc/init.d/postcage
 
 echo "Installed. Enable and start with:"
-echo "  rc-update add email-sandbox default"
-echo "  rc-service email-sandbox start"
+echo "  rc-update add postcage default"
+echo "  rc-service postcage start"

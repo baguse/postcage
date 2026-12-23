@@ -1,2 +1,2 @@
 #!/bin/sh
-exec svlogd -tt /var/log/email-sandbox
+exec svlogd -tt /var/log/postcage

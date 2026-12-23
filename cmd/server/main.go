@@ -12,12 +12,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/email-sandbox/internal/api"
-	imaplib "github.com/email-sandbox/internal/imap"
-	"github.com/email-sandbox/internal/logstream"
-	smtplib "github.com/email-sandbox/internal/smtp"
-	"github.com/email-sandbox/internal/store"
-	"github.com/email-sandbox/internal/webhook"
+	"github.com/postcage/internal/api"
+	imaplib "github.com/postcage/internal/imap"
+	"github.com/postcage/internal/logstream"
+	smtplib "github.com/postcage/internal/smtp"
+	"github.com/postcage/internal/store"
+	"github.com/postcage/internal/webhook"
 	"github.com/emersion/go-smtp"
 	_ "github.com/lib/pq"
 )
@@ -25,7 +25,7 @@ import (
 func main() {
 	connStr := os.Getenv("DATABASE_URL")
 	if connStr == "" {
-		connStr = "sqlite://data/email-sandbox.db"
+		connStr = "sqlite://data/postcage.db"
 		log.Printf("DATABASE_URL not set; using embedded SQLite (%s)", connStr)
 	} else {
 		log.Println("Using configured DATABASE_URL")

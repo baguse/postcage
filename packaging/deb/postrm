@@ -2,13 +2,13 @@
 set -e
 
 if [ "$1" = "purge" ]; then
-    rm -rf /var/lib/email-sandbox
-    rm -rf /etc/email-sandbox
-    if getent passwd email-sandbox >/dev/null 2>&1; then
-        deluser --system email-sandbox >/dev/null 2>&1 || true
+    rm -rf /var/lib/postcage
+    rm -rf /etc/postcage
+    if getent passwd postcage >/dev/null 2>&1; then
+        deluser --system postcage >/dev/null 2>&1 || true
     fi
-    if getent group email-sandbox >/dev/null 2>&1; then
-        delgroup --system email-sandbox >/dev/null 2>&1 || true
+    if getent group postcage >/dev/null 2>&1; then
+        delgroup --system postcage >/dev/null 2>&1 || true
     fi
 fi
 

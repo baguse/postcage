@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/mail"
 
-	"github.com/email-sandbox/internal/models"
+	"github.com/postcage/internal/models"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/email-sandbox/internal/logstream"
-	"github.com/email-sandbox/internal/models"
-	"github.com/email-sandbox/internal/store"
-	"github.com/email-sandbox/internal/webhook"
+	"github.com/postcage/internal/logstream"
+	"github.com/postcage/internal/models"
+	"github.com/postcage/internal/store"
+	"github.com/postcage/internal/webhook"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -573,8 +573,8 @@ func (s *Server) sendTestEmail(w http.ResponseWriter, r *http.Request) {
 		toAddr = "sandbox@sandbox.local"
 	}
 	subject := fmt.Sprintf("Test Email (%s)", time.Now().Format("15:04:05"))
-	htmlBody := fmt.Sprintf(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:20px;"><h2>Hello from Email Sandbox!</h2><p>This is a one-click test email sent at <strong>%s</strong>.</p><p><a href="https://example.com">Sample HTTPS Link</a></p></body></html>`, time.Now().Format(time.RFC1123))
-	textBody := fmt.Sprintf("Hello from Email Sandbox!\nThis is a one-click test email sent at %s.\nSample link: https://example.com", time.Now().Format(time.RFC1123))
+	htmlBody := fmt.Sprintf(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:20px;"><h2>Hello from Postcage!</h2><p>This is a one-click test email sent at <strong>%s</strong>.</p><p><a href="https://example.com">Sample HTTPS Link</a></p></body></html>`, time.Now().Format(time.RFC1123))
+	textBody := fmt.Sprintf("Hello from Postcage!\nThis is a one-click test email sent at %s.\nSample link: https://example.com", time.Now().Format(time.RFC1123))
 	raw := fmt.Sprintf("From: noreply@sandbox.local\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n%s",
 		toAddr, subject, time.Now().Format(time.RFC1123Z), htmlBody)
 

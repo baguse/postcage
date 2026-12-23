@@ -1,4 +1,4 @@
-# Email Sandbox
+# Postcage
 
 A self-hosted local email testing sandbox with **SMTP**, **IMAP**, a modern **Web UI**, **REST API**, **WebSocket live logs**, and **Webhooks** — backed by **embedded SQLite** (zero-config single-container mode) or **PostgreSQL**.
 
@@ -22,12 +22,12 @@ A self-hosted local email testing sandbox with **SMTP**, **IMAP**, a modern **We
 
 Run with embedded SQLite out of the box (no external database needed):
 ```bash
-docker build -t email-sandbox .
+docker build -t postcage .
 docker run -d \
   -p 8080:8080 -p 1025:1025 -p 1143:1143 \
-  -v email_sandbox_data:/app/data \
-  --name email-sandbox \
-  email-sandbox
+  -v postcage_data:/app/data \
+  --name postcage \
+  postcage
 ```
 
 ## Quick Start (Debian / Ubuntu `.deb` or RHEL / Fedora `.rpm` + `systemd`)
@@ -35,19 +35,19 @@ docker run -d \
 Build and install on Debian/Ubuntu:
 ```bash
 ./packaging/deb/build-deb.sh 0.1.0 amd64
-sudo apt install ./dist/email-sandbox_0.1.0_amd64.deb
+sudo apt install ./dist/postcage_0.1.0_amd64.deb
 ```
 
 Build and install on RHEL/Fedora/Rocky:
 ```bash
 ./packaging/rpm/build-rpm.sh 0.1.0 amd64
-sudo dnf install ./dist/email-sandbox-0.1.0-1.x86_64.rpm
+sudo dnf install ./dist/postcage-0.1.0-1.x86_64.rpm
 ```
 
-The service starts automatically via `systemd` (`email-sandbox.service`). To customize ports (`HTTP_ADDR`, `SMTP_ADDR`, `IMAP_ADDR`) or switch to PostgreSQL, edit `/etc/email-sandbox/email-sandbox.env` and restart:
+The service starts automatically via `systemd` (`postcage.service`). To customize ports (`HTTP_ADDR`, `SMTP_ADDR`, `IMAP_ADDR`) or switch to PostgreSQL, edit `/etc/postcage/postcage.env` and restart:
 ```bash
-sudo nano /etc/email-sandbox/email-sandbox.env
-sudo systemctl restart email-sandbox
+sudo nano /etc/postcage/postcage.env
+sudo systemctl restart postcage
 ```
 
 ## Quick Start (Alpine Linux OpenRC & Void Linux runit)
@@ -55,16 +55,16 @@ sudo systemctl restart email-sandbox
 ### Alpine Linux (OpenRC)
 ```bash
 sudo ./packaging/openrc/install.sh
-sudo rc-update add email-sandbox default
-sudo rc-service email-sandbox start
+sudo rc-update add postcage default
+sudo rc-service postcage start
 ```
 
 ### Void Linux (runit)
 ```bash
 sudo ./packaging/runit/install.sh
-sudo sv status email-sandbox
+sudo sv status postcage
 ```
-*(Both use `/etc/email-sandbox/email-sandbox.env` for `HTTP_ADDR`, `SMTP_ADDR`, `IMAP_ADDR`, and `DATABASE_URL`.)*
+*(Both use `/etc/postcage/postcage.env` for `HTTP_ADDR`, `SMTP_ADDR`, `IMAP_ADDR`, and `DATABASE_URL`.)*
 
 ## Quick Start (Docker Compose + PostgreSQL)
 
@@ -95,7 +95,7 @@ sudo sv status email-sandbox
 go run ./cmd/server
 
 # Or with PostgreSQL:
-export DATABASE_URL="postgres://admin:secret@localhost:6547/email_sandbox?sslmode=disable"
+export DATABASE_URL="postgres://admin:secret@localhost:6547/postcage?sslmode=disable"
 go run ./cmd/server
 ```
 Database tables and indexes are created automatically on startup.
@@ -117,7 +117,7 @@ go test ./...
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | `sqlite://data/email-sandbox.db` | Database URL (`postgres://...` for PostgreSQL, or `sqlite://...` / file path for SQLite) |
+| `DATABASE_URL` | `sqlite://data/postcage.db` | Database URL (`postgres://...` for PostgreSQL, or `sqlite://...` / file path for SQLite) |
 | `HTTP_ADDR` | `:8080` | HTTP server listen address |
 | `SMTP_ADDR` | `0.0.0.0:1025` | SMTP server listen address |
 | `IMAP_ADDR` | `0.0.0.0:1143` | IMAP server listen address |
@@ -125,9 +125,9 @@ go test ./...
 | `HTTP_PORT` | `8080` | Host port mapped in `docker-compose.yml` |
 | `SMTP_PORT` | `1025` | Host port mapped in `docker-compose.yml` |
 | `IMAP_PORT` | `1143` | Host port mapped in `docker-compose.yml` |
-| `POSTGRES_USER` | `email_sandbox` | PostgreSQL user (Docker Compose) |
+| `POSTGRES_USER` | `postcage` | PostgreSQL user (Docker Compose) |
 | `POSTGRES_PASSWORD` | — | PostgreSQL password (Docker Compose) |
-| `POSTGRES_DB` | `email_sandbox` | PostgreSQL database name (Docker Compose) |
+| `POSTGRES_DB` | `postcage` | PostgreSQL database name (Docker Compose) |
 | `TLS_CERT_FILE` | — | Path to TLS certificate PEM for SMTP/IMAP `STARTTLS` |
 | `TLS_KEY_FILE` | — | Path to TLS private key PEM for SMTP/IMAP `STARTTLS` |
 | `HTTP_TLS` | `false` | Serve HTTPS on `HTTP_ADDR` when TLS cert/key are set |
@@ -137,7 +137,7 @@ go test ./...
 
 ## SMTP Routing & Sending
 
-Email Sandbox routes incoming mail based on the recipient address:
+Postcage routes incoming mail based on the recipient address:
 
 - **`<username>@<domain>`** → delivered to `<username>`'s `inbox` mailbox.
 - **`<mailbox>.<username>@<domain>`** → delivered to `<username>`'s `<mailbox>` (auto-created if it does not exist).
@@ -217,5 +217,5 @@ All `/api/*` endpoints (except `/api/register`, `/api/login`, and `/api/ws`) req
 
 ## CI/CD & Releases
 
-- **Docker Hub ([.github/workflows/docker.yml](file:///myproject/project/personal/email-sandbox/.github/workflows/docker.yml)):** Runs tests and pushes multi-arch (`linux/amd64`, `linux/arm64`) images to `${{ secrets.DOCKERHUB_USERNAME }}/email-sandbox` on pushes to `master`/`main` and `v*` tags. Requires repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
-- **Packages & GitHub Releases ([.github/workflows/release.yml](file:///myproject/project/personal/email-sandbox/.github/workflows/release.yml)):** Builds `.deb` (`amd64`, `arm64`), `.rpm` (`x86_64`, `aarch64`), and `.tar.gz` bundles (with OpenRC & runit scripts) as workflow artifacts, and attaches them to a GitHub Release on `v*` tags.
+- **Docker Hub ([.github/workflows/docker.yml](file:///myproject/project/personal/postcage/.github/workflows/docker.yml)):** Runs tests and pushes multi-arch (`linux/amd64`, `linux/arm64`) images to `${{ secrets.DOCKERHUB_USERNAME }}/postcage` on pushes to `master`/`main` and `v*` tags. Requires repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+- **Packages & GitHub Releases ([.github/workflows/release.yml](file:///myproject/project/personal/postcage/.github/workflows/release.yml)):** Builds `.deb` (`amd64`, `arm64`), `.rpm` (`x86_64`, `aarch64`), and `.tar.gz` bundles (with OpenRC & runit scripts) as workflow artifacts, and attaches them to a GitHub Release on `v*` tags.

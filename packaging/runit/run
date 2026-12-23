@@ -1,11 +1,11 @@
 #!/bin/sh
 exec 2>&1
 
-if [ -f /etc/email-sandbox/email-sandbox.env ]; then
+if [ -f /etc/postcage/postcage.env ]; then
     set -a
-    . /etc/email-sandbox/email-sandbox.env
+    . /etc/postcage/postcage.env
     set +a
 fi
 
-cd /var/lib/email-sandbox || exit 1
-exec chpst -u email-sandbox:email-sandbox /usr/bin/email-sandbox
+cd /var/lib/postcage || exit 1
+exec chpst -u postcage:postcage /usr/bin/postcage

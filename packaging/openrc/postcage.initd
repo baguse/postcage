@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+
+name="postcage"
+description="Self-hosted SMTP, IMAP, and Web UI email testing sandbox"
+
+command="/usr/bin/postcage"
+command_user="${POSTCAGE_USER:-postcage:postcage}"
+directory="/var/lib/postcage"
+supervisor="supervise-daemon"
+output_log="/var/log/postcage/postcage.log"
+error_log="/var/log/postcage/postcage.err"
+
+depend() {
+    need net
+    after firewall
+}
+
+start_pre() {
+    checkpath --directory --owner "$command_user" --mode 0750 /var/lib/postcage
+    checkpath --directory --owner "$command_user" --mode 0750 /var/log/postcage
+
+    if [ -f /etc/postcage/postcage.env ]; then
+        set -a
+        . /etc/postcage/postcage.env
+        set +a
+    fi
+}

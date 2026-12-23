@@ -1033,13 +1033,13 @@ function notifyNewEmail(entry) {
 
     if (document.hidden) {
         unreadCount += 1;
-        document.title = `(${unreadCount}) Email Sandbox`;
+        document.title = `(${unreadCount}) Postcage`;
     }
 
     if (notificationsEnabled && 'Notification' in window && Notification.permission === 'granted') {
         const n = new Notification(subject || 'New Email Received', {
             body: from ? `From: ${from}` : entry.message,
-            tag: 'email-sandbox-new'
+            tag: 'postcage-new'
         });
         n.onclick = () => {
             window.focus();
@@ -1051,7 +1051,7 @@ function notifyNewEmail(entry) {
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden && unreadCount > 0) {
         unreadCount = 0;
-        document.title = 'Email Sandbox';
+        document.title = 'Postcage';
     }
 });
 

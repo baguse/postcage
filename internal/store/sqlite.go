@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/email-sandbox/internal/models"
+	"github.com/postcage/internal/models"
 	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 )
@@ -27,7 +27,7 @@ var _ Store = (*SQLiteStore)(nil)
 func NewSQLite(ctx context.Context, connStr string) (*SQLiteStore, error) {
 	dsn := strings.TrimPrefix(connStr, "sqlite://")
 	if dsn == "" {
-		dsn = "email-sandbox.db"
+		dsn = "postcage.db"
 	}
 
 	if dsn != ":memory:" && !strings.HasPrefix(dsn, "file:") {

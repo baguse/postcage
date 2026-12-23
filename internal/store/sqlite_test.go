@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/email-sandbox/internal/models"
+	"github.com/postcage/internal/models"
 )
 
 func TestSQLiteStoreEndToEnd(t *testing.T) {

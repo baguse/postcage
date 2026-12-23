@@ -4,37 +4,37 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-echo "Building email-sandbox..."
+echo "Building postcage..."
 (
     cd "${REPO_ROOT}"
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/bin/email-sandbox ./cmd/server/
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/bin/postcage ./cmd/server/
 )
-chmod 0755 /usr/bin/email-sandbox
+chmod 0755 /usr/bin/postcage
 
-if ! getent group email-sandbox >/dev/null 2>&1; then
-    groupadd -r email-sandbox
+if ! getent group postcage >/dev/null 2>&1; then
+    groupadd -r postcage
 fi
-if ! getent passwd email-sandbox >/dev/null 2>&1; then
-    useradd -r -g email-sandbox -d /var/lib/email-sandbox -s /sbin/nologin email-sandbox
-fi
-
-mkdir -p /usr/share/email-sandbox /etc/email-sandbox /var/lib/email-sandbox /var/log/email-sandbox
-rm -rf /usr/share/email-sandbox/web
-cp -r "${REPO_ROOT}/web" /usr/share/email-sandbox/web
-
-if [ ! -f /etc/email-sandbox/email-sandbox.env ]; then
-    cp "${REPO_ROOT}/packaging/deb/email-sandbox.env" /etc/email-sandbox/email-sandbox.env
-    chmod 0644 /etc/email-sandbox/email-sandbox.env
+if ! getent passwd postcage >/dev/null 2>&1; then
+    useradd -r -g postcage -d /var/lib/postcage -s /sbin/nologin postcage
 fi
 
-chown -R email-sandbox:email-sandbox /var/lib/email-sandbox /var/log/email-sandbox
-chmod 0750 /var/lib/email-sandbox /var/log/email-sandbox
+mkdir -p /usr/share/postcage /etc/postcage /var/lib/postcage /var/log/postcage
+rm -rf /usr/share/postcage/web
+cp -r "${REPO_ROOT}/web" /usr/share/postcage/web
 
-mkdir -p /etc/sv/email-sandbox/log
-install -m 0755 "${SCRIPT_DIR}/run" /etc/sv/email-sandbox/run
-install -m 0755 "${SCRIPT_DIR}/log/run" /etc/sv/email-sandbox/log/run
+if [ ! -f /etc/postcage/postcage.env ]; then
+    cp "${REPO_ROOT}/packaging/deb/postcage.env" /etc/postcage/postcage.env
+    chmod 0644 /etc/postcage/postcage.env
+fi
 
-ln -sf /etc/sv/email-sandbox /var/service/email-sandbox
+chown -R postcage:postcage /var/lib/postcage /var/log/postcage
+chmod 0750 /var/lib/postcage /var/log/postcage
+
+mkdir -p /etc/sv/postcage/log
+install -m 0755 "${SCRIPT_DIR}/run" /etc/sv/postcage/run
+install -m 0755 "${SCRIPT_DIR}/log/run" /etc/sv/postcage/log/run
+
+ln -sf /etc/sv/postcage /var/service/postcage
 
 echo "Installed and enabled via runit. Check status with:"
-echo "  sv status email-sandbox"
+echo "  sv status postcage"

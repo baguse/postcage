@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/email-sandbox/internal/models"
-	"github.com/email-sandbox/internal/store"
+	"github.com/postcage/internal/models"
+	"github.com/postcage/internal/store"
 )
 
 type webhookJob struct {
@@ -213,7 +213,7 @@ func (d *Dispatcher) SendTest(w models.Webhook) (int, string, bool) {
 	payload := map[string]interface{}{
 		"event":      "webhook.test",
 		"webhook_id": w.ID,
-		"message":    "Test webhook from Email Sandbox",
+		"message":    "Test webhook from Postcage",
 		"sent_at":    time.Now().UTC(),
 	}
 	body, err := json.Marshal(payload)

@@ -66,13 +66,13 @@ jobs:
           VER="${{ steps.ver.outputs.version }}"
           for ARCH in amd64 arm64; do
             STAGE="$(mktemp -d)"
-            PKG="email-sandbox_${VER}_linux_${ARCH}"
+            PKG="postcage_${VER}_linux_${ARCH}"
             mkdir -p "${STAGE}/${PKG}"
-            CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${STAGE}/${PKG}/email-sandbox" ./cmd/server/
+            CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${STAGE}/${PKG}/postcage" ./cmd/server/
             cp -r web "${STAGE}/${PKG}/web"
             mkdir -p "${STAGE}/${PKG}/packaging"
             cp -r packaging/openrc packaging/runit "${STAGE}/${PKG}/packaging/"
-            cp packaging/deb/email-sandbox.env "${STAGE}/${PKG}/email-sandbox.env"
+            cp packaging/deb/postcage.env "${STAGE}/${PKG}/postcage.env"
             tar -C "${STAGE}" -czf "dist/${PKG}.tar.gz" "${PKG}"
             rm -rf "${STAGE}"
           done
@@ -80,7 +80,7 @@ jobs:
       - name: Upload package artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: email-sandbox-packages
+          name: postcage-packages
           path: dist/*
 
       - name: Create GitHub Release

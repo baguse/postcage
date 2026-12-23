@@ -1,16 +1,16 @@
 [Unit]
-Description=Email Sandbox (SMTP, IMAP, and Web UI)
-Documentation=https://github.com/email-sandbox
+Description=Postcage (SMTP, IMAP, and Web UI)
+Documentation=https://github.com/postcage
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=email-sandbox
-Group=email-sandbox
-EnvironmentFile=/etc/email-sandbox/email-sandbox.env
-WorkingDirectory=/var/lib/email-sandbox
-ExecStart=/usr/bin/email-sandbox
+User=postcage
+Group=postcage
+EnvironmentFile=/etc/postcage/postcage.env
+WorkingDirectory=/var/lib/postcage
+ExecStart=/usr/bin/postcage
 Restart=on-failure
 RestartSec=5s
 
@@ -23,7 +23,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/email-sandbox
+ReadWritePaths=/var/lib/postcage
 
 [Install]
 WantedBy=multi-user.target

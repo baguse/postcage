@@ -1,4 +1,4 @@
-module github.com/email-sandbox
+module github.com/postcage
 
 go 1.26.5
 
