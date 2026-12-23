@@ -87,10 +87,14 @@ sudo sv status email-sandbox
 
 ### Prerequisites
 - Go `1.26+`
-- PostgreSQL
+- PostgreSQL *(optional — uses embedded SQLite by default when `DATABASE_URL` is unset)*
 
 ### Run the Server
 ```bash
+# Embedded SQLite (default):
+go run ./cmd/server
+
+# Or with PostgreSQL:
 export DATABASE_URL="postgres://admin:secret@localhost:6547/email_sandbox?sslmode=disable"
 go run ./cmd/server
 ```
@@ -208,3 +212,10 @@ All `/api/*` endpoints (except `/api/register`, `/api/login`, and `/api/ws`) req
 - `POST /api/webhooks/{id}/test` — Send a test `webhook.test` payload
 - `DELETE /api/webhooks/{id}` — Delete webhook
 - `GET /api/webhooks/{id}/logs` — View recent delivery logs
+
+---
+
+## CI/CD & Releases
+
+- **Docker Hub ([.github/workflows/docker.yml](file:///myproject/project/personal/email-sandbox/.github/workflows/docker.yml)):** Runs tests and pushes multi-arch (`linux/amd64`, `linux/arm64`) images to `${{ secrets.DOCKERHUB_USERNAME }}/email-sandbox` on pushes to `master`/`main` and `v*` tags. Requires repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+- **Packages & GitHub Releases ([.github/workflows/release.yml](file:///myproject/project/personal/email-sandbox/.github/workflows/release.yml)):** Builds `.deb` (`amd64`, `arm64`), `.rpm` (`x86_64`, `aarch64`), and `.tar.gz` bundles (with OpenRC & runit scripts) as workflow artifacts, and attaches them to a GitHub Release on `v*` tags.
