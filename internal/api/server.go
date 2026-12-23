@@ -700,8 +700,8 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create default mailbox for user
-	s.store.CreateMailbox(r.Context(), user.ID, "default")
+	// Create default inbox mailbox for user
+	s.store.CreateMailbox(r.Context(), user.ID, "inbox")
 
 	jsonResponse(w, http.StatusCreated, map[string]string{
 		"id":       user.ID,

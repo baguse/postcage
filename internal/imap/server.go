@@ -118,7 +118,17 @@ func (s *Session) List(w *imapserver.ListWriter, ref string, patterns []string, 
 	if s.user == nil {
 		return fmt.Errorf("not authenticated")
 	}
+	if len(patterns) == 1 && patterns[0] == "" {
+		return w.WriteList(&imap.ListData{
+			Attrs: []imap.MailboxAttr{imap.MailboxAttrNoSelect},
+			Delim: '/',
+		})
+	}
+
 	ctx := context.Background()
+	if _, err := s.store.FindOrCreateMailbox(ctx, s.user.ID, "inbox"); err != nil {
+		return err
+	}
 	mailboxes, err := s.store.GetMailboxesByUser(ctx, s.user.ID)
 	if err != nil {
 		return err

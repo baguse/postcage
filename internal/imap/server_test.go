@@ -258,6 +258,10 @@ func TestIMAPEndToEnd(t *testing.T) {
 	if len(listData) != 1 || listData[0].Mailbox != "INBOX" {
 		t.Fatalf("List = %+v, want 1 mailbox named INBOX", listData)
 	}
+	inboxOnly, err := c.List("", "INBOX", nil).Collect()
+	if err != nil || len(inboxOnly) != 1 || inboxOnly[0].Mailbox != "INBOX" {
+		t.Fatalf("List INBOX = %+v, err=%v", inboxOnly, err)
+	}
 
 	// 3b. Status INBOX
 	statusData, err := c.Status("INBOX", &imap.StatusOptions{
