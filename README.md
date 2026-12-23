@@ -331,5 +331,5 @@ Works out of the box with Docker, `.deb`, `.rpm`, and local runs:
 
 ## CI/CD & Releases
 
-- **Docker Hub ([.github/workflows/docker.yml](file:///myproject/project/personal/postcage/.github/workflows/docker.yml)):** Runs tests and pushes multi-arch (`linux/amd64`, `linux/arm64`) images to `${{ secrets.DOCKERHUB_USERNAME }}/postcage` on pushes to `master`/`main` and `v*` tags. Requires repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
-- **Packages & GitHub Releases ([.github/workflows/release.yml](file:///myproject/project/personal/postcage/.github/workflows/release.yml)):** Builds `.deb` (`amd64`, `arm64`), `.rpm` (`x86_64`, `aarch64`), and `.tar.gz` bundles (with OpenRC & runit scripts) as workflow artifacts, and attaches them to a GitHub Release on `v*` tags.
+- **Docker Hub ([.github/workflows/docker.yml](.github/workflows/docker.yml)):** Runs tests and pushes multi-arch (`linux/amd64`, `linux/arm64`) images to `${{ secrets.DOCKERHUB_USERNAME }}/postcage` on `v*` tags (and manual `workflow_dispatch`). Requires repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+- **Packages & GitHub Releases ([.github/workflows/release.yml](.github/workflows/release.yml)):** Builds `.deb` (`amd64`, `arm64`), `.rpm` (`x86_64`, `aarch64`), and `.tar.gz` bundles (with OpenRC & runit scripts) and attaches them to a GitHub Release on `v*` tags (and manual `workflow_dispatch`).
