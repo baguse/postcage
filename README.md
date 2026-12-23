@@ -1,6 +1,6 @@
 # Email Sandbox
 
-A self-hosted local email testing sandbox with **SMTP**, **IMAP**, a modern **Web UI**, **REST API**, **WebSocket live logs**, and **Webhooks** — backed by PostgreSQL.
+A self-hosted local email testing sandbox with **SMTP**, **IMAP**, a modern **Web UI**, **REST API**, **WebSocket live logs**, and **Webhooks** — backed by **embedded SQLite** (zero-config single-container mode) or **PostgreSQL**.
 
 ## Features
 
@@ -18,7 +18,19 @@ A self-hosted local email testing sandbox with **SMTP**, **IMAP**, a modern **We
 
 ---
 
-## Quick Start (Docker Compose)
+## Quick Start (Single Container — Zero Dependencies)
+
+Run with embedded SQLite out of the box (no external database needed):
+```bash
+docker build -t email-sandbox .
+docker run -d \
+  -p 8080:8080 -p 1025:1025 -p 1143:1143 \
+  -v email_sandbox_data:/app/data \
+  --name email-sandbox \
+  email-sandbox
+```
+
+## Quick Start (Docker Compose + PostgreSQL)
 
 1. Copy the example environment file or edit `.env.production`:
    ```bash
@@ -65,7 +77,7 @@ go test ./...
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | `postgres://admin:secret@localhost:6547/email_sandbox?sslmode=disable` | PostgreSQL connection string |
+| `DATABASE_URL` | `sqlite://data/email-sandbox.db` | Database URL (`postgres://...` for PostgreSQL, or `sqlite://...` / file path for SQLite) |
 | `HTTP_ADDR` | `:8080` | HTTP server listen address |
 | `SMTP_ADDR` | `0.0.0.0:1025` | SMTP server listen address |
 | `IMAP_ADDR` | `0.0.0.0:1143` | IMAP server listen address |

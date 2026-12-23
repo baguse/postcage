@@ -25,7 +25,10 @@ import (
 func main() {
 	connStr := os.Getenv("DATABASE_URL")
 	if connStr == "" {
-		connStr = "postgres://admin:secret@localhost:6547/email_sandbox?sslmode=disable"
+		connStr = "sqlite://data/email-sandbox.db"
+		log.Printf("DATABASE_URL not set; using embedded SQLite (%s)", connStr)
+	} else {
+		log.Println("Using configured DATABASE_URL")
 	}
 
 	httpAddr := os.Getenv("HTTP_ADDR")

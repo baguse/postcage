@@ -36,7 +36,7 @@ type Store interface {
 	CopyEmailToMailbox(ctx context.Context, emailID, targetMailboxID string) (uint32, error)
 }
 
-var _ Store = (*store.Store)(nil)
+var _ Store = (store.Store)(nil)
 
 func NewServer(s Store, tlsConfigs ...*tls.Config) *imapserver.Server {
 	var tlsCfg *tls.Config

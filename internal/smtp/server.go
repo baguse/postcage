@@ -20,14 +20,14 @@ import (
 )
 
 type Backend struct {
-	store       *store.Store
+	store       store.Store
 	broadcaster *logstream.Broadcaster
 	dispatcher  *webhook.Dispatcher
 }
 
 var _ smtp.AuthSession = (*Session)(nil)
 
-func NewBackend(s *store.Store, b *logstream.Broadcaster, d *webhook.Dispatcher) *Backend {
+func NewBackend(s store.Store, b *logstream.Broadcaster, d *webhook.Dispatcher) *Backend {
 	return &Backend{store: s, broadcaster: b, dispatcher: d}
 }
 
@@ -39,7 +39,7 @@ func (bkd *Backend) NewSession(_ *smtp.Conn) (smtp.Session, error) {
 }
 
 type Session struct {
-	store       *store.Store
+	store       store.Store
 	broadcaster *logstream.Broadcaster
 	dispatcher  *webhook.Dispatcher
 	from        string

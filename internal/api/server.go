@@ -69,13 +69,13 @@ func (rl *authRateLimiter) Middleware(limit int, window time.Duration) func(http
 }
 
 type Server struct {
-	store       *store.Store
+	store       store.Store
 	webDir      string
 	broadcaster *logstream.Broadcaster
 	dispatcher  *webhook.Dispatcher
 }
 
-func NewServer(s *store.Store, webDir string, broadcaster *logstream.Broadcaster) *Server {
+func NewServer(s store.Store, webDir string, broadcaster *logstream.Broadcaster) *Server {
 	return &Server{
 		store:       s,
 		webDir:      webDir,
@@ -159,7 +159,7 @@ func (s *Server) Router() http.Handler {
 	return r
 }
 
-func APIKeyAuth(s *store.Store) func(http.Handler) http.Handler {
+func APIKeyAuth(s store.Store) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			apiKey := r.Header.Get("X-API-Key")

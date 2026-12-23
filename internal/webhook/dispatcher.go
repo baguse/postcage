@@ -28,12 +28,12 @@ type webhookJob struct {
 }
 
 type Dispatcher struct {
-	store  *store.Store
+	store  store.Store
 	client *http.Client
 	jobs   chan webhookJob
 }
 
-func NewDispatcher(s *store.Store) *Dispatcher {
+func NewDispatcher(s store.Store) *Dispatcher {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {

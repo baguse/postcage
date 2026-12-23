@@ -10,11 +10,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Store struct {
+type PostgresStore struct {
 	pool *pgxpool.Pool
 }
 
-func New(ctx context.Context, connStr string) (*Store, error) {
+func NewPostgres(ctx context.Context, connStr string) (*PostgresStore, error) {
 	cfg, err := pgxpool.ParseConfig(connStr)
 	if err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
@@ -29,14 +29,14 @@ func New(ctx context.Context, connStr string) (*Store, error) {
 		return nil, fmt.Errorf("ping: %w", err)
 	}
 
-	return &Store{pool: pool}, nil
+	return &PostgresStore{pool: pool}, nil
 }
 
-func (s *Store) Close() {
+func (s *PostgresStore) Close() {
 	s.pool.Close()
 }
 
-func (s *Store) Migrate(ctx context.Context) error {
+func (s *PostgresStore) Migrate(ctx context.Context) error {
 	queries := []string{
 		`CREATE TABLE IF NOT EXISTS users (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -130,7 +130,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 
 // User operations
 
-func (s *Store) GetUserByAPIKey(ctx context.Context, apiKey string) (*models.User, error) {
+func (s *PostgresStore) GetUserByAPIKey(ctx context.Context, apiKey string) (*models.User, error) {
 	var u models.User
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, COALESCE(username, ''), api_key, created_at FROM users WHERE api_key = $1`, apiKey,
@@ -141,7 +141,7 @@ func (s *Store) GetUserByAPIKey(ctx context.Context, apiKey string) (*models.Use
 	return &u, err
 }
 
-func (s *Store) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
+func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
 	var u models.User
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, COALESCE(username, ''), COALESCE(password_hash, ''), api_key, COALESCE(ttl_hours, 0), created_at FROM users WHERE username = $1`, username,
@@ -152,7 +152,7 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*models
 	return &u, err
 }
 
-func (s *Store) GetUserByID(ctx context.Context, id string) (*models.User, error) {
+func (s *PostgresStore) GetUserByID(ctx context.Context, id string) (*models.User, error) {
 	var u models.User
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, COALESCE(username, ''), api_key, COALESCE(ttl_hours, 0), created_at FROM users WHERE id = $1`, id,
@@ -163,14 +163,14 @@ func (s *Store) GetUserByID(ctx context.Context, id string) (*models.User, error
 	return &u, err
 }
 
-func (s *Store) UpdateTTL(ctx context.Context, userID string, ttlHours int) error {
+func (s *PostgresStore) UpdateTTL(ctx context.Context, userID string, ttlHours int) error {
 	_, err := s.pool.Exec(ctx,
 		`UPDATE users SET ttl_hours = $1 WHERE id = $2`, ttlHours, userID,
 	)
 	return err
 }
 
-func (s *Store) PurgeExpiredEmails(ctx context.Context) (int64, error) {
+func (s *PostgresStore) PurgeExpiredEmails(ctx context.Context) (int64, error) {
 	result, err := s.pool.Exec(ctx,
 		`DELETE FROM emails e
 		 USING users u, mailboxes m
@@ -182,7 +182,7 @@ func (s *Store) PurgeExpiredEmails(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), err
 }
 
-func (s *Store) CreateUser(ctx context.Context, username, passwordHash, apiKey string) (*models.User, error) {
+func (s *PostgresStore) CreateUser(ctx context.Context, username, passwordHash, apiKey string) (*models.User, error) {
 	var u models.User
 	err := s.pool.QueryRow(ctx,
 		`INSERT INTO users (username, password_hash, api_key) VALUES ($1, $2, $3) RETURNING id, username, api_key, created_at`,
@@ -193,7 +193,7 @@ func (s *Store) CreateUser(ctx context.Context, username, passwordHash, apiKey s
 
 // Mailbox operations
 
-func (s *Store) CreateMailbox(ctx context.Context, userID, name string) (*models.Mailbox, error) {
+func (s *PostgresStore) CreateMailbox(ctx context.Context, userID, name string) (*models.Mailbox, error) {
 	var m models.Mailbox
 	err := s.pool.QueryRow(ctx,
 		`INSERT INTO mailboxes (user_id, name) VALUES ($1, $2) RETURNING id, user_id, name, created_at`,
@@ -202,7 +202,7 @@ func (s *Store) CreateMailbox(ctx context.Context, userID, name string) (*models
 	return &m, err
 }
 
-func (s *Store) GetMailboxesByUser(ctx context.Context, userID string) ([]models.Mailbox, error) {
+func (s *PostgresStore) GetMailboxesByUser(ctx context.Context, userID string) ([]models.Mailbox, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT id, user_id, name, created_at FROM mailboxes WHERE user_id = $1 ORDER BY created_at DESC`, userID,
 	)
@@ -222,7 +222,7 @@ func (s *Store) GetMailboxesByUser(ctx context.Context, userID string) ([]models
 	return mailboxes, nil
 }
 
-func (s *Store) GetMailbox(ctx context.Context, id string) (*models.Mailbox, error) {
+func (s *PostgresStore) GetMailbox(ctx context.Context, id string) (*models.Mailbox, error) {
 	var m models.Mailbox
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, user_id, name, created_at FROM mailboxes WHERE id = $1`, id,
@@ -233,7 +233,7 @@ func (s *Store) GetMailbox(ctx context.Context, id string) (*models.Mailbox, err
 	return &m, err
 }
 
-func (s *Store) DeleteMailbox(ctx context.Context, id string) error {
+func (s *PostgresStore) DeleteMailbox(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM emails WHERE mailbox_id = $1`, id)
 	if err != nil {
 		return err
@@ -244,7 +244,7 @@ func (s *Store) DeleteMailbox(ctx context.Context, id string) error {
 
 // Email operations
 
-func (s *Store) CreateEmail(ctx context.Context, e *models.Email) error {
+func (s *PostgresStore) CreateEmail(ctx context.Context, e *models.Email) error {
 	toAddrs := make([]string, len(e.ToAddrs))
 	for i, a := range e.ToAddrs {
 		toAddrs[i] = a.String()
@@ -261,7 +261,7 @@ func (s *Store) CreateEmail(ctx context.Context, e *models.Email) error {
 	return err
 }
 
-func (s *Store) GetEmailsByMailbox(ctx context.Context, mailboxID string, limit, offset int) ([]models.Email, error) {
+func (s *PostgresStore) GetEmailsByMailbox(ctx context.Context, mailboxID string, limit, offset int) ([]models.Email, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
@@ -302,7 +302,7 @@ func (s *Store) GetEmailsByMailbox(ctx context.Context, mailboxID string, limit,
 	return emails, nil
 }
 
-func (s *Store) GetEmail(ctx context.Context, id string) (*models.Email, error) {
+func (s *PostgresStore) GetEmail(ctx context.Context, id string) (*models.Email, error) {
 	var e models.Email
 	var toAddrs, ccAddrs []string
 	err := s.pool.QueryRow(ctx,
@@ -337,12 +337,12 @@ func (s *Store) GetEmail(ctx context.Context, id string) (*models.Email, error) 
 	return &e, nil
 }
 
-func (s *Store) DeleteEmail(ctx context.Context, id string) error {
+func (s *PostgresStore) DeleteEmail(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM emails WHERE id = $1`, id)
 	return err
 }
 
-func (s *Store) DeleteEmailsBatch(ctx context.Context, userID string, ids []string) (int64, error) {
+func (s *PostgresStore) DeleteEmailsBatch(ctx context.Context, userID string, ids []string) (int64, error) {
 	result, err := s.pool.Exec(ctx,
 		`DELETE FROM emails e
 		 USING mailboxes m
@@ -354,12 +354,12 @@ func (s *Store) DeleteEmailsBatch(ctx context.Context, userID string, ids []stri
 	return result.RowsAffected(), err
 }
 
-func (s *Store) DeleteAllEmailsInMailbox(ctx context.Context, mailboxID string) (int64, error) {
+func (s *PostgresStore) DeleteAllEmailsInMailbox(ctx context.Context, mailboxID string) (int64, error) {
 	result, err := s.pool.Exec(ctx, `DELETE FROM emails WHERE mailbox_id = $1`, mailboxID)
 	return result.RowsAffected(), err
 }
 
-func (s *Store) GetMailboxByName(ctx context.Context, userID, name string) (*models.Mailbox, error) {
+func (s *PostgresStore) GetMailboxByName(ctx context.Context, userID, name string) (*models.Mailbox, error) {
 	var m models.Mailbox
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, user_id, name, created_at FROM mailboxes WHERE user_id = $1 AND name = $2`,
@@ -371,7 +371,7 @@ func (s *Store) GetMailboxByName(ctx context.Context, userID, name string) (*mod
 	return &m, err
 }
 
-func (s *Store) FindOrCreateMailbox(ctx context.Context, userID, name string) (*models.Mailbox, error) {
+func (s *PostgresStore) FindOrCreateMailbox(ctx context.Context, userID, name string) (*models.Mailbox, error) {
 	m, err := s.GetMailboxByName(ctx, userID, name)
 	if err != nil {
 		return nil, err
@@ -382,7 +382,7 @@ func (s *Store) FindOrCreateMailbox(ctx context.Context, userID, name string) (*
 	return s.CreateMailbox(ctx, userID, name)
 }
 
-func (s *Store) FindOrCreateUser(ctx context.Context, apiKey string) (*models.User, error) {
+func (s *PostgresStore) FindOrCreateUser(ctx context.Context, apiKey string) (*models.User, error) {
 	u, err := s.GetUserByAPIKey(ctx, apiKey)
 	if err != nil {
 		return nil, err
@@ -398,7 +398,7 @@ func (s *Store) FindOrCreateUser(ctx context.Context, apiKey string) (*models.Us
 	return u, nil
 }
 
-func (s *Store) GetOrCreateDefaultMailbox(ctx context.Context) (*models.User, *models.Mailbox, error) {
+func (s *PostgresStore) GetOrCreateDefaultMailbox(ctx context.Context) (*models.User, *models.Mailbox, error) {
 	// Use a default API key
 	defaultKey := "default-api-key"
 	user, err := s.FindOrCreateUser(ctx, defaultKey)
@@ -414,7 +414,7 @@ func (s *Store) GetOrCreateDefaultMailbox(ctx context.Context) (*models.User, *m
 	return user, mailbox, nil
 }
 
-func (s *Store) CreateAttachment(ctx context.Context, a *models.Attachment) error {
+func (s *PostgresStore) CreateAttachment(ctx context.Context, a *models.Attachment) error {
 	err := s.pool.QueryRow(ctx,
 		`INSERT INTO attachments (email_id, filename, mime_type, size, data)
 		 VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at`,
@@ -423,7 +423,7 @@ func (s *Store) CreateAttachment(ctx context.Context, a *models.Attachment) erro
 	return err
 }
 
-func (s *Store) GetAttachmentsByEmail(ctx context.Context, emailID string) ([]models.Attachment, error) {
+func (s *PostgresStore) GetAttachmentsByEmail(ctx context.Context, emailID string) ([]models.Attachment, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT id, email_id, filename, mime_type, size, created_at
 		 FROM attachments WHERE email_id = $1 ORDER BY created_at`, emailID,
@@ -444,7 +444,7 @@ func (s *Store) GetAttachmentsByEmail(ctx context.Context, emailID string) ([]mo
 	return attachments, nil
 }
 
-func (s *Store) GetAttachment(ctx context.Context, id string) (*models.Attachment, error) {
+func (s *PostgresStore) GetAttachment(ctx context.Context, id string) (*models.Attachment, error) {
 	var a models.Attachment
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, email_id, filename, mime_type, size, data, created_at
@@ -456,7 +456,7 @@ func (s *Store) GetAttachment(ctx context.Context, id string) (*models.Attachmen
 	return &a, err
 }
 
-func (s *Store) SearchEmails(ctx context.Context, userID, query string) ([]models.Email, error) {
+func (s *PostgresStore) SearchEmails(ctx context.Context, userID, query string) ([]models.Email, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT e.id, e.mailbox_id, e.from_addr, e.to_addrs, e.cc_addrs, e.subject, COALESCE(e.flags, '{}'), e.received_at
 		 FROM emails e
@@ -500,7 +500,7 @@ func (s *Store) SearchEmails(ctx context.Context, userID, query string) ([]model
 	return emails, nil
 }
 
-func (s *Store) GetRawEmail(ctx context.Context, id string) ([]byte, error) {
+func (s *PostgresStore) GetRawEmail(ctx context.Context, id string) ([]byte, error) {
 	var raw []byte
 	err := s.pool.QueryRow(ctx,
 		`SELECT raw_email FROM emails WHERE id = $1`, id,
@@ -518,7 +518,7 @@ type MailboxStats struct {
 	TotalSize   int64
 }
 
-func (s *Store) GetMailboxStats(ctx context.Context, mailboxID string) (*MailboxStats, error) {
+func (s *PostgresStore) GetMailboxStats(ctx context.Context, mailboxID string) (*MailboxStats, error) {
 	var st MailboxStats
 	var maxUID int64
 	err := s.pool.QueryRow(ctx,
@@ -537,7 +537,7 @@ func (s *Store) GetMailboxStats(ctx context.Context, mailboxID string) (*Mailbox
 
 // IMAP helpers
 
-func (s *Store) GetEmailsByMailboxWithRaw(ctx context.Context, mailboxID string) ([]models.Email, error) {
+func (s *PostgresStore) GetEmailsByMailboxWithRaw(ctx context.Context, mailboxID string) ([]models.Email, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT id, uid, mailbox_id, from_addr, to_addrs, cc_addrs, subject, raw_email, flags, received_at
 		 FROM emails WHERE mailbox_id = $1 ORDER BY uid ASC`, mailboxID,
@@ -571,7 +571,7 @@ func (s *Store) GetEmailsByMailboxWithRaw(ctx context.Context, mailboxID string)
 	return emails, nil
 }
 
-func (s *Store) RenameMailbox(ctx context.Context, userID, oldName, newName string) error {
+func (s *PostgresStore) RenameMailbox(ctx context.Context, userID, oldName, newName string) error {
 	_, err := s.pool.Exec(ctx,
 		`UPDATE mailboxes SET name = $1 WHERE user_id = $2 AND name = $3`,
 		newName, userID, oldName,
@@ -579,7 +579,7 @@ func (s *Store) RenameMailbox(ctx context.Context, userID, oldName, newName stri
 	return err
 }
 
-func (s *Store) UpdateEmailFlags(ctx context.Context, emailID string, flags []string) error {
+func (s *PostgresStore) UpdateEmailFlags(ctx context.Context, emailID string, flags []string) error {
 	if flags == nil {
 		flags = []string{}
 	}
@@ -587,7 +587,7 @@ func (s *Store) UpdateEmailFlags(ctx context.Context, emailID string, flags []st
 	return err
 }
 
-func (s *Store) CopyEmailToMailbox(ctx context.Context, emailID, targetMailboxID string) (uint32, error) {
+func (s *PostgresStore) CopyEmailToMailbox(ctx context.Context, emailID, targetMailboxID string) (uint32, error) {
 	var uid uint32
 	err := s.pool.QueryRow(ctx,
 		`INSERT INTO emails (mailbox_id, from_addr, to_addrs, cc_addrs, subject, raw_email, html_body, text_body, received_at)
@@ -601,7 +601,7 @@ func (s *Store) CopyEmailToMailbox(ctx context.Context, emailID, targetMailboxID
 
 // Webhook operations
 
-func (s *Store) CreateWebhook(ctx context.Context, userID, url, secret, events string) (*models.Webhook, error) {
+func (s *PostgresStore) CreateWebhook(ctx context.Context, userID, url, secret, events string) (*models.Webhook, error) {
 	var w models.Webhook
 	err := s.pool.QueryRow(ctx,
 		`INSERT INTO webhooks (user_id, url, secret, events) VALUES ($1, $2, $3, $4) RETURNING id, user_id, url, secret, events, active, created_at`,
@@ -611,7 +611,7 @@ func (s *Store) CreateWebhook(ctx context.Context, userID, url, secret, events s
 	return &w, err
 }
 
-func (s *Store) GetWebhooksByUser(ctx context.Context, userID string) ([]models.Webhook, error) {
+func (s *PostgresStore) GetWebhooksByUser(ctx context.Context, userID string) ([]models.Webhook, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT id, user_id, url, secret, events, active, created_at FROM webhooks WHERE user_id = $1 ORDER BY created_at DESC`, userID,
 	)
@@ -632,7 +632,7 @@ func (s *Store) GetWebhooksByUser(ctx context.Context, userID string) ([]models.
 	return webhooks, nil
 }
 
-func (s *Store) GetWebhookByID(ctx context.Context, id string) (*models.Webhook, error) {
+func (s *PostgresStore) GetWebhookByID(ctx context.Context, id string) (*models.Webhook, error) {
 	var w models.Webhook
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, user_id, url, secret, events, active, created_at FROM webhooks WHERE id = $1`, id,
@@ -644,21 +644,21 @@ func (s *Store) GetWebhookByID(ctx context.Context, id string) (*models.Webhook,
 	return &w, err
 }
 
-func (s *Store) DeleteWebhook(ctx context.Context, id, userID string) error {
+func (s *PostgresStore) DeleteWebhook(ctx context.Context, id, userID string) error {
 	_, err := s.pool.Exec(ctx,
 		`DELETE FROM webhooks WHERE id = $1 AND user_id = $2`, id, userID,
 	)
 	return err
 }
 
-func (s *Store) ToggleWebhook(ctx context.Context, id, userID string) error {
+func (s *PostgresStore) ToggleWebhook(ctx context.Context, id, userID string) error {
 	_, err := s.pool.Exec(ctx,
 		`UPDATE webhooks SET active = NOT active WHERE id = $1 AND user_id = $2`, id, userID,
 	)
 	return err
 }
 
-func (s *Store) GetActiveWebhooksByUser(ctx context.Context, userID string) ([]models.Webhook, error) {
+func (s *PostgresStore) GetActiveWebhooksByUser(ctx context.Context, userID string) ([]models.Webhook, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT id, user_id, url, secret, events, active, created_at FROM webhooks WHERE user_id = $1 AND active = true`, userID,
 	)
@@ -679,7 +679,7 @@ func (s *Store) GetActiveWebhooksByUser(ctx context.Context, userID string) ([]m
 	return webhooks, nil
 }
 
-func (s *Store) CreateWebhookLog(ctx context.Context, webhookID, emailID string, statusCode int, response string, success bool) error {
+func (s *PostgresStore) CreateWebhookLog(ctx context.Context, webhookID, emailID string, statusCode int, response string, success bool) error {
 	_, err := s.pool.Exec(ctx,
 		`INSERT INTO webhook_logs (webhook_id, email_id, status_code, response, success) VALUES ($1, $2, $3, $4, $5)`,
 		webhookID, emailID, statusCode, response, success,
@@ -687,7 +687,7 @@ func (s *Store) CreateWebhookLog(ctx context.Context, webhookID, emailID string,
 	return err
 }
 
-func (s *Store) GetWebhookLogs(ctx context.Context, webhookID string, limit int) ([]models.WebhookLog, error) {
+func (s *PostgresStore) GetWebhookLogs(ctx context.Context, webhookID string, limit int) ([]models.WebhookLog, error) {
 	if limit <= 0 {
 		limit = 50
 	}

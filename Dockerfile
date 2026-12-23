@@ -17,6 +17,8 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 WORKDIR /app
 
+RUN mkdir -p /app/data && chown app:app /app/data
+
 COPY --from=builder /email-sandbox ./email-sandbox
 COPY --chown=app:app web/ ./web/
 
@@ -24,6 +26,8 @@ ENV HTTP_ADDR=":8080" \
     SMTP_ADDR="0.0.0.0:1025" \
     IMAP_ADDR="0.0.0.0:1143" \
     WEB_DIR="/app/web"
+
+VOLUME ["/app/data"]
 
 USER app
 
