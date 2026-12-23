@@ -126,6 +126,10 @@ async function api(path, options = {}) {
             const body = await resp.json();
             if (body.error) errMsg = body.error;
         } catch (_) {}
+        if (resp.status === 401 && API_KEY) {
+            logout();
+            showToast('Session expired — please sign in again', 'error');
+        }
         throw new Error(errMsg);
     }
     return resp.json();
