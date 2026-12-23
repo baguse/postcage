@@ -157,6 +157,81 @@ swaks --to qa.baguse@localhost \
 
 ---
 
+## Language & Framework Examples
+
+### Node.js (`nodemailer`)
+```js
+import nodemailer from 'nodemailer';
+
+const transporter = nodemailer.createTransport({
+  host: 'localhost',
+  port: 1025,
+  secure: false,
+  auth: {
+    user: 'baguse',
+    pass: '1234',
+  },
+});
+
+await transporter.sendMail({
+  from: '"My App" <noreply@app.local>',
+  to: 'baguse@sandbox.local', // or 'qa.baguse@sandbox.local' for the 'qa' mailbox
+  subject: 'Verify your account',
+  text: 'Your code is 123456',
+  html: '<p>Your code is <strong>123456</strong></p>',
+});
+```
+
+### Python (`smtplib`)
+```python
+import smtplib
+from email.message import EmailMessage
+
+msg = EmailMessage()
+msg["Subject"] = "Verify your account"
+msg["From"] = "noreply@app.local"
+msg["To"] = "baguse@sandbox.local"
+msg.set_content("Your code is 123456")
+
+with smtplib.SMTP("localhost", 1025) as server:
+    server.login("baguse", "1234")
+    server.send_message(msg)
+```
+
+### Go (`net/smtp`)
+```go
+auth := smtp.PlainAuth("", "baguse", "1234", "localhost")
+msg := []byte("From: noreply@app.local\r\nTo: baguse@sandbox.local\r\nSubject: Hello\r\n\r\nTest body")
+err := smtp.SendMail("localhost:1025", auth, "noreply@app.local", []string{"baguse@sandbox.local"}, msg)
+```
+
+### Laravel / PHP (`.env`)
+```env
+MAIL_MAILER=smtp
+MAIL_HOST=localhost
+MAIL_PORT=1025
+MAIL_USERNAME=baguse
+MAIL_PASSWORD=1234
+MAIL_ENCRYPTION=null
+MAIL_FROM_ADDRESS=noreply@app.local
+```
+
+### Reading Emails via REST API (`curl`)
+```bash
+# 1. Login to get your X-API-Key (or click "🔑 API Key" in the Web UI)
+API_KEY=$(curl -s -X POST http://localhost:8080/api/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"baguse","password":"1234"}' | jq -r .api_key)
+
+# 2. List mailboxes
+curl -s http://localhost:8080/api/mailboxes -H "X-API-Key: $API_KEY"
+
+# 3. Search emails
+curl -s "http://localhost:8080/api/search?q=Verify" -H "X-API-Key: $API_KEY"
+```
+
+---
+
 ## Connecting Desktop Email Clients (Mailspring / Thunderbird)
 
 Clients like Mailspring require a domain with a TLD (use `@sandbox.local` or `@localhost.test` instead of `@localhost`). Both IMAP and SMTP authentication accept either `username` or `username@domain`:
