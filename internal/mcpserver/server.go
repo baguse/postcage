@@ -54,7 +54,7 @@ func NewHTTPHandler(st store.Store) http.Handler {
 func NewServer(st store.Store, userID string) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "postcage",
-		Version: "0.1.1",
+		Version: "0.1.2",
 	}, nil)
 
 	type emptyInput struct{}
