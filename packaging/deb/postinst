@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+
+if ! getent group email-sandbox >/dev/null 2>&1; then
+    addgroup --system email-sandbox
+fi
+
+if ! getent passwd email-sandbox >/dev/null 2>&1; then
+    adduser --system --ingroup email-sandbox --home /var/lib/email-sandbox --no-create-home --shell /usr/sbin/nologin email-sandbox
+fi
+
+mkdir -p /var/lib/email-sandbox
+chown -R email-sandbox:email-sandbox /var/lib/email-sandbox
+chmod 0750 /var/lib/email-sandbox
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable email-sandbox.service >/dev/null 2>&1 || true
+    systemctl restart email-sandbox.service || true
+fi
+
+exit 0

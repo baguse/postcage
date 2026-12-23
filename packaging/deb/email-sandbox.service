@@ -1,0 +1,29 @@
+[Unit]
+Description=Email Sandbox (SMTP, IMAP, and Web UI)
+Documentation=https://github.com/email-sandbox
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=email-sandbox
+Group=email-sandbox
+EnvironmentFile=/etc/email-sandbox/email-sandbox.env
+WorkingDirectory=/var/lib/email-sandbox
+ExecStart=/usr/bin/email-sandbox
+Restart=on-failure
+RestartSec=5s
+
+# Allow binding to privileged ports (<1024) such as 25, 80, 143, 443 without root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/email-sandbox
+
+[Install]
+WantedBy=multi-user.target

@@ -30,6 +30,20 @@ docker run -d \
   email-sandbox
 ```
 
+## Quick Start (Debian / Ubuntu `.deb` + `systemd`)
+
+Build and install the `.deb` package:
+```bash
+./packaging/deb/build-deb.sh 0.1.0 amd64
+sudo apt install ./dist/email-sandbox_0.1.0_amd64.deb
+```
+
+The service starts automatically via `systemd` (`email-sandbox.service`). To customize ports (`HTTP_ADDR`, `SMTP_ADDR`, `IMAP_ADDR`) or switch to PostgreSQL, edit `/etc/email-sandbox/email-sandbox.env` and restart:
+```bash
+sudo nano /etc/email-sandbox/email-sandbox.env
+sudo systemctl restart email-sandbox
+```
+
 ## Quick Start (Docker Compose + PostgreSQL)
 
 1. Copy the example environment file or edit `.env.production`:

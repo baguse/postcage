@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "purge" ]; then
+    rm -rf /var/lib/email-sandbox
+    rm -rf /etc/email-sandbox
+    if getent passwd email-sandbox >/dev/null 2>&1; then
+        deluser --system email-sandbox >/dev/null 2>&1 || true
+    fi
+    if getent group email-sandbox >/dev/null 2>&1; then
+        delgroup --system email-sandbox >/dev/null 2>&1 || true
+    fi
+fi
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+exit 0
