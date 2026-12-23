@@ -1,0 +1,27 @@
+#!/sbin/openrc-run
+
+name="email-sandbox"
+description="Self-hosted SMTP, IMAP, and Web UI email testing sandbox"
+
+command="/usr/bin/email-sandbox"
+command_user="${EMAIL_SANDBOX_USER:-email-sandbox:email-sandbox}"
+directory="/var/lib/email-sandbox"
+supervisor="supervise-daemon"
+output_log="/var/log/email-sandbox/email-sandbox.log"
+error_log="/var/log/email-sandbox/email-sandbox.err"
+
+depend() {
+    need net
+    after firewall
+}
+
+start_pre() {
+    checkpath --directory --owner "$command_user" --mode 0750 /var/lib/email-sandbox
+    checkpath --directory --owner "$command_user" --mode 0750 /var/log/email-sandbox
+
+    if [ -f /etc/email-sandbox/email-sandbox.env ]; then
+        set -a
+        . /etc/email-sandbox/email-sandbox.env
+        set +a
+    fi
+}

@@ -50,6 +50,22 @@ sudo nano /etc/email-sandbox/email-sandbox.env
 sudo systemctl restart email-sandbox
 ```
 
+## Quick Start (Alpine Linux OpenRC & Void Linux runit)
+
+### Alpine Linux (OpenRC)
+```bash
+sudo ./packaging/openrc/install.sh
+sudo rc-update add email-sandbox default
+sudo rc-service email-sandbox start
+```
+
+### Void Linux (runit)
+```bash
+sudo ./packaging/runit/install.sh
+sudo sv status email-sandbox
+```
+*(Both use `/etc/email-sandbox/email-sandbox.env` for `HTTP_ADDR`, `SMTP_ADDR`, `IMAP_ADDR`, and `DATABASE_URL`.)*
+
 ## Quick Start (Docker Compose + PostgreSQL)
 
 1. Copy the example environment file or edit `.env.production`:
